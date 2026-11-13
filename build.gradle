@@ -1,0 +1,34 @@
+// Mesma combinação de versões do projeto oficial mapbox-navigation-android-examples (out/2026).
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.4.1'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.20"
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url 'https://api.mapbox.com/downloads/v2/releases/maven'
+            // Token secreto (Downloads:Read) é opcional: só é usado se estiver definido.
+            def downloadsToken = System.getenv('MAPBOX_DOWNLOADS_TOKEN') ?: project.findProperty('MAPBOX_DOWNLOADS_TOKEN')
+            if (downloadsToken) {
+                authentication { basic(BasicAuthentication) }
+                credentials {
+                    username = 'mapbox'
+                    password = downloadsToken
+                }
+            }
+        }
+    }
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}

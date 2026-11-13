@@ -1,0 +1,829 @@
+package br.com.rotalivre
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Resources
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.ArrayAdapter
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import br.com.rotalivre.data.FairRepository
+import br.com.rotalivre.data.GeocodingClient
+import br.com.rotalivre.data.Place
+import br.com.rotalivre.databinding.ActivityMainBinding
+import br.com.rotalivre.diagnostics.DiagnosticsLog
+import br.com.rotalivre.engine.Fair
+import br.com.rotalivre.engine.FairCalendar
+import br.com.rotalivre.engine.LatLng
+import br.com.rotalivre.engine.PlanAttempt
+import br.com.rotalivre.navigation.AuthorityDecision
+import br.com.rotalivre.navigation.ConventionalAuthority
+import br.com.rotalivre.navigation.FairEngineAuthority
+import br.com.rotalivre.navigation.MapboxRouteProvider
+import br.com.rotalivre.navigation.RouteAuthority
+import com.mapbox.bindgen.Expected
+import com.mapbox.common.location.Location
+import com.mapbox.geojson.Feature
+import com.mapbox.geojson.FeatureCollection
+import com.mapbox.geojson.Point
+import com.mapbox.maps.CameraOptions
+import com.mapbox.maps.EdgeInsets
+import com.mapbox.maps.ImageHolder
+import com.mapbox.maps.Style
+import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.layers.generated.CircleLayer
+import com.mapbox.maps.extension.style.sources.addSource
+import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
+import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
+import com.mapbox.maps.extension.style.sources.getSourceAs
+import com.mapbox.maps.plugin.LocationPuck2D
+import com.mapbox.maps.plugin.animation.camera
+import com.mapbox.maps.plugin.gestures.gestures
+import com.mapbox.maps.plugin.locationcomponent.location
+import com.mapbox.navigation.base.TimeFormat
+import com.mapbox.navigation.base.formatter.DistanceFormatterOptions
+import com.mapbox.navigation.base.options.NavigationOptions
+import com.mapbox.navigation.base.route.NavigationRoute
+import com.mapbox.navigation.base.trip.model.RouteLegProgress
+import com.mapbox.navigation.base.trip.model.RouteProgress
+import com.mapbox.navigation.core.MapboxNavigation
+import com.mapbox.navigation.core.arrival.ArrivalObserver
+import com.mapbox.navigation.core.directions.session.RoutesExtra
+import com.mapbox.navigation.core.directions.session.RoutesObserver
+import com.mapbox.navigation.core.formatter.MapboxDistanceFormatter
+import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
+import com.mapbox.navigation.core.lifecycle.MapboxNavigationObserver
+import com.mapbox.navigation.core.lifecycle.requireMapboxNavigation
+import com.mapbox.navigation.core.replay.route.ReplayProgressObserver
+import com.mapbox.navigation.core.replay.route.ReplayRouteMapper
+import com.mapbox.navigation.core.trip.session.LocationMatcherResult
+import com.mapbox.navigation.core.trip.session.LocationObserver
+import com.mapbox.navigation.core.trip.session.OffRouteObserver
+import com.mapbox.navigation.core.trip.session.RouteProgressObserver
+import com.mapbox.navigation.core.trip.session.VoiceInstructionsObserver
+import com.mapbox.navigation.tripdata.maneuver.api.MapboxManeuverApi
+import com.mapbox.navigation.tripdata.progress.api.MapboxTripProgressApi
+import com.mapbox.navigation.tripdata.progress.model.DistanceRemainingFormatter
+import com.mapbox.navigation.tripdata.progress.model.EstimatedTimeToArrivalFormatter
+import com.mapbox.navigation.tripdata.progress.model.PercentDistanceTraveledFormatter
+import com.mapbox.navigation.tripdata.progress.model.TimeRemainingFormatter
+import com.mapbox.navigation.tripdata.progress.model.TripProgressUpdateFormatter
+import com.mapbox.navigation.ui.base.util.MapboxNavigationConsumer
+import com.mapbox.navigation.ui.maps.NavigationStyles
+import com.mapbox.navigation.ui.maps.camera.NavigationCamera
+import com.mapbox.navigation.ui.maps.camera.data.MapboxNavigationViewportDataSource
+import com.mapbox.navigation.ui.maps.camera.lifecycle.NavigationBasicGesturesHandler
+import com.mapbox.navigation.ui.maps.camera.state.NavigationCameraState
+import com.mapbox.navigation.ui.maps.location.NavigationLocationProvider
+import com.mapbox.navigation.ui.maps.route.arrow.api.MapboxRouteArrowApi
+import com.mapbox.navigation.ui.maps.route.arrow.api.MapboxRouteArrowView
+import com.mapbox.navigation.ui.maps.route.arrow.model.RouteArrowOptions
+import com.mapbox.navigation.ui.maps.route.line.api.MapboxRouteLineApi
+import com.mapbox.navigation.ui.maps.route.line.api.MapboxRouteLineView
+import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineApiOptions
+import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewOptions
+import com.mapbox.navigation.voice.api.MapboxSpeechApi
+import com.mapbox.navigation.voice.api.MapboxVoiceInstructionsPlayer
+import com.mapbox.navigation.voice.model.SpeechAnnouncement
+import com.mapbox.navigation.voice.model.SpeechError
+import com.mapbox.navigation.voice.model.SpeechValue
+import com.mapbox.navigation.voice.model.SpeechVolume
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.math.roundToInt
+
+/**
+ * Tela única do navegador.
+ *
+ * O recálculo e as alternativas automáticas do Navigation SDK ficam desligados. Toda rota, inicial
+ * ou de recálculo, é pedida à [RouteAuthority] e só entra no SDK por [setActiveRoute].
+ * Hoje a autoridade é a navegação convencional (Marco B); no Marco D passa a ser o motor de feiras,
+ * trocando apenas [BuildConfig.FAIR_ENGINE_ENABLED].
+ */
+class MainActivity : AppCompatActivity() {
+
+    private enum class UiState { IDLE, PLANNING, PREVIEW, NAVIGATING }
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var diagnostics: DiagnosticsLog
+    private lateinit var geocoding: GeocodingClient
+
+    private lateinit var navigationCamera: NavigationCamera
+    private lateinit var viewportDataSource: MapboxNavigationViewportDataSource
+    private lateinit var maneuverApi: MapboxManeuverApi
+    private lateinit var tripProgressApi: MapboxTripProgressApi
+    private lateinit var routeLineApi: MapboxRouteLineApi
+    private lateinit var routeLineView: MapboxRouteLineView
+    private val routeArrowApi = MapboxRouteArrowApi()
+    private lateinit var routeArrowView: MapboxRouteArrowView
+    private lateinit var speechApi: MapboxSpeechApi
+    private lateinit var voiceInstructionsPlayer: MapboxVoiceInstructionsPlayer
+    private val navigationLocationProvider = NavigationLocationProvider()
+    private val replayRouteMapper = ReplayRouteMapper()
+    private var replayProgressObserver: ReplayProgressObserver? = null
+
+    private val routeProvider by lazy { MapboxRouteProvider(this, { mapboxNavigation }) }
+    private val authority: RouteAuthority by lazy {
+        if (BuildConfig.FAIR_ENGINE_ENABLED) FairEngineAuthority(routeProvider, ::activeFairsNow)
+        else ConventionalAuthority(routeProvider)
+    }
+
+    private var allFairs: List<Fair> = emptyList()
+    private var uiState = UiState.IDLE
+    private var destination: LatLng? = null
+    private var destinationLabel: String = ""
+    private var plannedRoute: NavigationRoute? = null
+    private var activeRoute: NavigationRoute? = null
+    private var simulating = false
+    private var tripSessionStarted = false
+    private var isMuted = false
+    private var offRoute = false
+
+    /** Cada plano/recálculo recebe um número; respostas de gerações antigas são descartadas (achado R3). */
+    private var generation = 0
+    private var planJob: Job? = null
+    private var retryJob: Job? = null
+    private var searchResults: List<Place> = emptyList()
+
+    private val pixelDensity = Resources.getSystem().displayMetrics.density
+    private val overviewPadding by lazy { EdgeInsets(140.0 * pixelDensity, 40.0 * pixelDensity, 200.0 * pixelDensity, 40.0 * pixelDensity) }
+    private val followingPadding by lazy { EdgeInsets(180.0 * pixelDensity, 40.0 * pixelDensity, 150.0 * pixelDensity, 40.0 * pixelDensity) }
+
+    // ---------------------------------------------------------------- permissões
+
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasLocationPermission()) {
+            startRealTripSessionIfPossible()
+        } else {
+            showBanner(getString(R.string.permission_needed), warning = true)
+        }
+    }
+
+    private fun hasLocationPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestPermissionsIfNeeded() {
+        val needed = buildList {
+            if (!hasLocationPermission()) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) permissionLauncher.launch(needed.toTypedArray())
+    }
+
+    // ---------------------------------------------------------------- observadores do SDK
+
+    private var firstLocation = true
+
+    private val locationObserver = object : LocationObserver {
+        override fun onNewRawLocation(rawLocation: Location) {
+            if (uiState == UiState.NAVIGATING) {
+                diagnostics.event(
+                    "gps_raw",
+                    mapOf(
+                        "lat" to rawLocation.latitude, "lng" to rawLocation.longitude,
+                        "acc" to rawLocation.horizontalAccuracy, "spd" to rawLocation.speed, "brg" to rawLocation.bearing,
+                    ),
+                )
+            }
+        }
+
+        override fun onNewLocationMatcherResult(locationMatcherResult: LocationMatcherResult) {
+            val enhanced = locationMatcherResult.enhancedLocation
+            navigationLocationProvider.changePosition(enhanced, locationMatcherResult.keyPoints)
+            viewportDataSource.onLocationChanged(enhanced)
+            viewportDataSource.evaluate()
+            if (firstLocation) {
+                firstLocation = false
+                binding.mapView.mapboxMap.setCamera(
+                    CameraOptions.Builder().center(Point.fromLngLat(enhanced.longitude, enhanced.latitude)).zoom(14.5).build(),
+                )
+            }
+            if (uiState == UiState.NAVIGATING) {
+                diagnostics.event(
+                    "gps_matched",
+                    mapOf(
+                        "lat" to enhanced.latitude, "lng" to enhanced.longitude,
+                        "brg" to enhanced.bearing, "spd" to enhanced.speed, "offRoad" to locationMatcherResult.isOffRoad,
+                    ),
+                )
+            }
+        }
+    }
+
+    private val routeProgressObserver = RouteProgressObserver { routeProgress ->
+        viewportDataSource.onRouteProgressChanged(routeProgress)
+        viewportDataSource.evaluate()
+        binding.mapView.mapboxMap.style?.let { style ->
+            routeArrowView.renderManeuverUpdate(style, routeArrowApi.addUpcomingManeuverArrow(routeProgress))
+        }
+        val maneuvers = maneuverApi.getManeuvers(routeProgress)
+        maneuvers.fold(
+            { error -> diagnostics.event("maneuver_error", mapOf("msg" to error.errorMessage)) },
+            {
+                if (!offRoute) binding.maneuverView.visibility = View.VISIBLE
+                binding.maneuverView.renderManeuvers(maneuvers)
+            },
+        )
+        binding.tripProgressView.render(tripProgressApi.getTripProgress(routeProgress))
+        logProgress(routeProgress)
+    }
+
+    private var lastProgressLog = 0L
+    private fun logProgress(progress: RouteProgress) {
+        val now = System.currentTimeMillis()
+        if (now - lastProgressLog < 1000) return
+        lastProgressLog = now
+        val step = progress.currentLegProgress?.currentStepProgress
+        diagnostics.event(
+            "progress",
+            mapOf(
+                "remain_m" to progress.distanceRemaining.toDouble(),
+                "step_remain_m" to step?.distanceRemaining?.toDouble(),
+                "step_index" to step?.stepIndex,
+                "state" to progress.currentState.name,
+            ),
+        )
+    }
+
+    private val routesObserver = RoutesObserver { result ->
+        val routes = result.navigationRoutes
+        if (routes.isNotEmpty()) {
+            routeLineApi.setNavigationRoutes(routes) { value ->
+                binding.mapView.mapboxMap.style?.let { routeLineView.renderRouteDrawData(it, value) }
+            }
+            viewportDataSource.onRouteChanged(routes.first())
+            viewportDataSource.evaluate()
+            // Guarda: com recálculo e alternativas do SDK desligados, nenhuma rota deveria chegar por
+            // outro caminho. Se chegar, não é aceita: a autoridade calcula a substituta.
+            val external = result.reason == RoutesExtra.ROUTES_UPDATE_REASON_REROUTE ||
+                result.reason == RoutesExtra.ROUTES_UPDATE_REASON_ALTERNATIVE
+            if (external && routes.first().id != activeRoute?.id) {
+                diagnostics.event("route_from_sdk_rejected", mapOf("reason" to result.reason))
+                replanFromCurrentPosition("sdk_route")
+            }
+        } else {
+            binding.mapView.mapboxMap.style?.let { style ->
+                routeLineApi.clearRouteLine { value -> routeLineView.renderClearRouteLineValue(style, value) }
+                routeArrowView.render(style, routeArrowApi.clearArrows())
+            }
+            viewportDataSource.clearRouteData()
+            viewportDataSource.evaluate()
+        }
+    }
+
+    private val offRouteObserver = OffRouteObserver { isOffRoute ->
+        offRoute = isOffRoute
+        diagnostics.event("off_route", mapOf("value" to isOffRoute))
+        if (uiState != UiState.NAVIGATING) return@OffRouteObserver
+        if (isOffRoute) {
+            // Não manter instrução antiga como se fosse válida (achado R1).
+            binding.maneuverView.visibility = View.INVISIBLE
+            replanFromCurrentPosition("off_route")
+        } else {
+            binding.maneuverView.visibility = View.VISIBLE
+            if (planJob?.isActive != true) hideBanner()
+        }
+    }
+
+    private val arrivalObserver = object : ArrivalObserver {
+        override fun onWaypointArrival(routeProgress: RouteProgress) = Unit
+        override fun onNextRouteLegStart(routeLegProgress: RouteLegProgress) = Unit
+        override fun onFinalDestinationArrival(routeProgress: RouteProgress) {
+            diagnostics.event("arrival")
+            Toast.makeText(this@MainActivity, R.string.arrived, Toast.LENGTH_LONG).show()
+            stopNavigation(reason = "arrival")
+        }
+    }
+
+    private val voiceInstructionsObserver = VoiceInstructionsObserver { voiceInstructions ->
+        speechApi.generate(voiceInstructions, speechCallback)
+    }
+
+    private val speechCallback = MapboxNavigationConsumer<Expected<SpeechError, SpeechValue>> { expected ->
+        expected.fold(
+            { error -> voiceInstructionsPlayer.play(error.fallback, voicePlayerCallback) },
+            { value -> voiceInstructionsPlayer.play(value.announcement, voicePlayerCallback) },
+        )
+    }
+
+    private val voicePlayerCallback = MapboxNavigationConsumer<SpeechAnnouncement> { value -> speechApi.clean(value) }
+
+    private val mapboxNavigation: MapboxNavigation by requireMapboxNavigation(
+        // CREATED (e não RESUMED): os observadores continuam ativos com a tela bloqueada,
+        // para voz, recálculo e chegada funcionarem em segundo plano.
+        onCreatedObserver = object : MapboxNavigationObserver {
+            override fun onAttached(mapboxNavigation: MapboxNavigation) {
+                // O motor Rota Livre controla o trajeto: o SDK não recalcula nem troca de rota sozinho.
+                mapboxNavigation.setRerouteEnabled(false)
+                mapboxNavigation.setContinuousAlternativesEnabled(false)
+                mapboxNavigation.registerRoutesObserver(routesObserver)
+                mapboxNavigation.registerLocationObserver(locationObserver)
+                mapboxNavigation.registerRouteProgressObserver(routeProgressObserver)
+                mapboxNavigation.registerVoiceInstructionsObserver(voiceInstructionsObserver)
+                mapboxNavigation.registerOffRouteObserver(offRouteObserver)
+                mapboxNavigation.registerArrivalObserver(arrivalObserver)
+                startRealTripSessionIfPossible()
+            }
+
+            override fun onDetached(mapboxNavigation: MapboxNavigation) {
+                mapboxNavigation.unregisterRoutesObserver(routesObserver)
+                mapboxNavigation.unregisterLocationObserver(locationObserver)
+                mapboxNavigation.unregisterRouteProgressObserver(routeProgressObserver)
+                mapboxNavigation.unregisterVoiceInstructionsObserver(voiceInstructionsObserver)
+                mapboxNavigation.unregisterOffRouteObserver(offRouteObserver)
+                mapboxNavigation.unregisterArrivalObserver(arrivalObserver)
+                replayProgressObserver?.let { mapboxNavigation.unregisterRouteProgressObserver(it) }
+            }
+        },
+        onInitialize = this::initNavigation,
+    )
+
+    // ---------------------------------------------------------------- ciclo de vida
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        diagnostics = DiagnosticsLog(this)
+        diagnostics.startSession("app")
+        diagnostics.event("app_start", mapOf("version" to BuildConfig.VERSION_NAME))
+
+        val token = getString(R.string.mapbox_access_token)
+        geocoding = GeocodingClient(token)
+        if (token.isBlank()) {
+            AlertDialog.Builder(this).setMessage(R.string.token_missing).setPositiveButton(android.R.string.ok, null).show()
+        }
+
+        allFairs = FairRepository.load(this)
+        diagnostics.event("fairs_loaded", mapOf("count" to allFairs.size, "engine" to BuildConfig.FAIR_ENGINE_ENABLED))
+
+        setupCamera()
+        setupNavigationUi()
+        setupMap()
+        setupControls()
+        requestPermissionsIfNeeded()
+        render(UiState.IDLE)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        maneuverApi.cancel()
+        routeLineApi.cancel()
+        routeLineView.cancel()
+        speechApi.cancel()
+        voiceInstructionsPlayer.shutdown()
+        diagnostics.close()
+    }
+
+    private fun initNavigation() {
+        MapboxNavigationApp.setup(NavigationOptions.Builder(this).build())
+        binding.mapView.location.apply {
+            setLocationProvider(navigationLocationProvider)
+            locationPuck = LocationPuck2D(
+                bearingImage = ImageHolder.from(com.mapbox.navigation.ui.components.R.drawable.mapbox_navigation_puck_icon),
+            )
+            puckBearingEnabled = true
+            enabled = true
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startRealTripSessionIfPossible() {
+        val nav = MapboxNavigationApp.current() ?: return
+        if (!hasLocationPermission() || tripSessionStarted) return
+        nav.startTripSession()
+        tripSessionStarted = true
+        simulating = false
+        diagnostics.event("trip_session", mapOf("mode" to "real"))
+    }
+
+    // ---------------------------------------------------------------- configuração de UI
+
+    private fun setupCamera() {
+        viewportDataSource = MapboxNavigationViewportDataSource(binding.mapView.mapboxMap)
+        viewportDataSource.overviewPadding = overviewPadding
+        viewportDataSource.followingPadding = followingPadding
+        navigationCamera = NavigationCamera(binding.mapView.mapboxMap, binding.mapView.camera, viewportDataSource)
+        binding.mapView.camera.addCameraAnimationsLifecycleListener(NavigationBasicGesturesHandler(navigationCamera))
+        navigationCamera.registerNavigationCameraStateChangeObserver { state ->
+            val navigating = uiState == UiState.NAVIGATING
+            binding.recenter.visibility = when (state) {
+                NavigationCameraState.TRANSITION_TO_FOLLOWING, NavigationCameraState.FOLLOWING -> View.INVISIBLE
+                else -> if (navigating) View.VISIBLE else View.INVISIBLE
+            }
+        }
+    }
+
+    private fun setupNavigationUi() {
+        val distanceFormatterOptions = DistanceFormatterOptions.Builder(this).build()
+        maneuverApi = MapboxManeuverApi(MapboxDistanceFormatter(distanceFormatterOptions))
+        tripProgressApi = MapboxTripProgressApi(
+            TripProgressUpdateFormatter.Builder(this)
+                .distanceRemainingFormatter(DistanceRemainingFormatter(distanceFormatterOptions))
+                .timeRemainingFormatter(TimeRemainingFormatter(this))
+                .percentRouteTraveledFormatter(PercentDistanceTraveledFormatter())
+                .estimatedTimeToArrivalFormatter(EstimatedTimeToArrivalFormatter(this, TimeFormat.TWENTY_FOUR_HOURS))
+                .build(),
+        )
+        speechApi = MapboxSpeechApi(this, "pt-BR")
+        voiceInstructionsPlayer = MapboxVoiceInstructionsPlayer(this, "pt-BR")
+        routeLineApi = MapboxRouteLineApi(MapboxRouteLineApiOptions.Builder().build())
+        routeLineView = MapboxRouteLineView(
+            MapboxRouteLineViewOptions.Builder(this).routeLineBelowLayerId("road-label-navigation").build(),
+        )
+        routeArrowView = MapboxRouteArrowView(RouteArrowOptions.Builder(this).build())
+    }
+
+    private fun setupMap() {
+        binding.mapView.mapboxMap.setCamera(
+            CameraOptions.Builder().center(Point.fromLngLat(-46.6333, -23.5505)).zoom(11.0).build(),
+        )
+        binding.mapView.mapboxMap.loadStyle(NavigationStyles.NAVIGATION_DAY_STYLE) { style ->
+            routeLineView.initializeLayers(style)
+            if (BuildConfig.FAIR_ENGINE_ENABLED) addFairsLayer(style)
+            binding.mapView.gestures.addOnMapLongClickListener { point ->
+                if (uiState == UiState.IDLE || uiState == UiState.PREVIEW) {
+                    chooseDestination(LatLng(point.latitude(), point.longitude()), "Ponto escolhido no mapa")
+                }
+                true
+            }
+        }
+    }
+
+    /** Feiras ativas hoje como pontos laranja (só as ativas, como na versão web). */
+    private fun addFairsLayer(style: Style) {
+        style.addSource(geoJsonSource(FAIRS_SOURCE) {}.featureCollection(activeFairsCollection()))
+        style.addLayer(
+            CircleLayer(FAIRS_LAYER, FAIRS_SOURCE).apply {
+                circleRadius(6.0)
+                circleColor(Color.parseColor("#F59B3C"))
+                circleStrokeColor(Color.parseColor("#12181E"))
+                circleStrokeWidth(1.5)
+            },
+        )
+    }
+
+    private fun refreshFairsLayer() {
+        binding.mapView.mapboxMap.style?.getSourceAs<GeoJsonSource>(FAIRS_SOURCE)?.featureCollection(activeFairsCollection())
+    }
+
+    private fun activeFairsCollection(): FeatureCollection =
+        FeatureCollection.fromFeatures(
+            activeFairsNow().mapNotNull { fair ->
+                fair.location?.let { Feature.fromGeometry(Point.fromLngLat(it.lng, it.lat)) }
+            },
+        )
+
+    private fun activeFairsNow(): List<Fair> {
+        val now = Calendar.getInstance()
+        return FairCalendar.activeFairs(allFairs, FairCalendar.weekdayOf(now), FairCalendar.minutesOf(now))
+    }
+
+    private fun setupControls() {
+        binding.searchButton.setOnClickListener { runSearch() }
+        binding.searchInput.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                runSearch(); true
+            } else false
+        }
+        binding.searchResults.setOnItemClickListener { _, _, position, _ ->
+            val place = searchResults.getOrNull(position) ?: return@setOnItemClickListener
+            binding.searchResults.visibility = View.GONE
+            hideKeyboard()
+            chooseDestination(place.location, listOf(place.name, place.detail).filter { it.isNotBlank() }.joinToString(", "))
+        }
+        binding.startButton.setOnClickListener { startNavigation() }
+        binding.cancelButton.setOnClickListener { cancelPreview() }
+        binding.stop.setOnClickListener { stopNavigation(reason = "user_stop") }
+        binding.recenter.setOnClickListener { navigationCamera.requestNavigationCameraToFollowing() }
+        binding.routeOverview.setOnClickListener { navigationCamera.requestNavigationCameraToOverview() }
+        binding.soundButton.setOnClickListener {
+            isMuted = !isMuted
+            if (isMuted) {
+                binding.soundButton.mute()
+                voiceInstructionsPlayer.volume(SpeechVolume(0f))
+            } else {
+                binding.soundButton.unmute()
+                voiceInstructionsPlayer.volume(SpeechVolume(1f))
+            }
+        }
+        binding.soundButton.unmute()
+        binding.diagnosticsButton.setOnClickListener {
+            val intent = diagnostics.shareLatestIntent()
+            if (intent == null) {
+                Toast.makeText(this, "Ainda não há registro.", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent.createChooser(intent, getString(R.string.diagnostics)))
+            }
+        }
+    }
+
+    private fun runSearch() {
+        val query = binding.searchInput.text.toString().trim()
+        if (query.length < 3) return
+        hideKeyboard()
+        lifecycleScope.launch {
+            try {
+                val near = navigationLocationProvider.lastLocation?.let { LatLng(it.latitude, it.longitude) }
+                searchResults = geocoding.search(query, near)
+                if (searchResults.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Nenhum endereço encontrado.", Toast.LENGTH_SHORT).show()
+                    binding.searchResults.visibility = View.GONE
+                } else {
+                    binding.searchResults.adapter = ArrayAdapter(
+                        this@MainActivity,
+                        android.R.layout.simple_list_item_1,
+                        searchResults.map { listOf(it.name, it.detail).filter { s -> s.isNotBlank() }.joinToString("\n") },
+                    )
+                    binding.searchResults.visibility = View.VISIBLE
+                }
+            } catch (e: Exception) {
+                diagnostics.event("search_error", mapOf("msg" to e.message))
+                Toast.makeText(this@MainActivity, "Busca indisponível: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(binding.searchInput.windowToken, 0)
+    }
+
+    // ---------------------------------------------------------------- planejamento inicial
+
+    private fun currentOrigin(): Pair<LatLng, Double?>? {
+        val location = navigationLocationProvider.lastLocation ?: return null
+        // Rumo só é confiável em movimento; parado, deixamos o roteador escolher o sentido.
+        val bearing = location.bearing?.takeIf { (location.speed ?: 0.0) >= 2.0 }
+        return LatLng(location.latitude, location.longitude) to bearing
+    }
+
+    private fun chooseDestination(target: LatLng, label: String) {
+        val origin = currentOrigin()
+        if (origin == null) {
+            showBanner("Aguardando sua localização pelo GPS…", warning = false)
+            return
+        }
+        destination = target
+        destinationLabel = label
+        val gen = ++generation
+        planJob?.cancel()
+        if (BuildConfig.FAIR_ENGINE_ENABLED) refreshFairsLayer()
+        render(UiState.PLANNING)
+        diagnostics.event("plan_start", mapOf("dest_lat" to target.lat, "dest_lng" to target.lng, "label" to label, "authority" to authority.name))
+        val startedAt = System.currentTimeMillis()
+        planJob = lifecycleScope.launch {
+            val decision = authority.authorize(origin.first, target, origin.second)
+            if (gen != generation) return@launch
+            logDecision("plan", decision, System.currentTimeMillis() - startedAt)
+            when (decision) {
+                is AuthorityDecision.Approved -> {
+                    plannedRoute = decision.route
+                    showPreview(decision.route, decision.summary)
+                }
+                is AuthorityDecision.NoValidRoute -> {
+                    render(UiState.IDLE)
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Sem rota")
+                        .setMessage(
+                            decision.message +
+                                if (decision.details.isEmpty()) "" else "\n\n" + decision.details.take(5).joinToString("\n") { "• $it" },
+                        )
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
+                is AuthorityDecision.ProviderFailed -> {
+                    render(UiState.IDLE)
+                    showBanner(getString(R.string.router_failed) + "\n(${decision.reason})", warning = true)
+                }
+            }
+        }
+    }
+
+    private fun showPreview(route: NavigationRoute, summary: String) {
+        routeLineApi.setNavigationRoutes(listOf(route)) { value ->
+            binding.mapView.mapboxMap.style?.let { routeLineView.renderRouteDrawData(it, value) }
+        }
+        viewportDataSource.onRouteChanged(route)
+        viewportDataSource.evaluate()
+        navigationCamera.requestNavigationCameraToOverview()
+        val minutes = (route.directionsRoute.duration() / 60.0).roundToInt().coerceAtLeast(1)
+        val km = route.directionsRoute.distance() / 1000.0
+        binding.previewTitle.text = "$minutes min • ${"%.1f".format(km).replace('.', ',')} km"
+        binding.previewDetail.text = "Destino: $destinationLabel\n$summary"
+        render(UiState.PREVIEW)
+    }
+
+    private fun cancelPreview() {
+        generation++
+        planJob?.cancel()
+        plannedRoute = null
+        destination = null
+        clearRouteLine()
+        render(UiState.IDLE)
+    }
+
+    private fun clearRouteLine() {
+        binding.mapView.mapboxMap.style?.let { style ->
+            routeLineApi.clearRouteLine { value -> routeLineView.renderClearRouteLineValue(style, value) }
+            routeArrowView.render(style, routeArrowApi.clearArrows())
+        }
+        viewportDataSource.clearRouteData()
+        viewportDataSource.evaluate()
+    }
+
+    // ---------------------------------------------------------------- navegação
+
+    @SuppressLint("MissingPermission")
+    private fun startNavigation() {
+        val route = plannedRoute ?: return
+        val nav = mapboxNavigation
+        simulating = binding.simulateCheck.isChecked
+        diagnostics.startSession(if (simulating) "sim" else "trip")
+        diagnostics.event("navigation_start", mapOf("simulated" to simulating, "dest" to destinationLabel, "route_id" to route.id))
+        if (simulating) {
+            nav.stopTripSession()
+            nav.startReplayTripSession()
+            tripSessionStarted = true
+            val observer = ReplayProgressObserver(nav.mapboxReplayer)
+            replayProgressObserver = observer
+            nav.registerRouteProgressObserver(observer)
+        } else {
+            startRealTripSessionIfPossible()
+        }
+        setActiveRoute(route, origin = "plan")
+        if (simulating) {
+            nav.mapboxReplayer.stop()
+            nav.mapboxReplayer.clearEvents()
+            val events = replayRouteMapper.mapDirectionsRouteGeometry(route.directionsRoute)
+            nav.mapboxReplayer.pushEvents(events)
+            nav.mapboxReplayer.seekTo(events.first())
+            nav.mapboxReplayer.play()
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        render(UiState.NAVIGATING)
+        navigationCamera.requestNavigationCameraToFollowing()
+    }
+
+    /** Única porta de entrada de rotas no SDK: sempre uma rota já validada pelo motor. */
+    private fun setActiveRoute(route: NavigationRoute, origin: String) {
+        activeRoute = route
+        mapboxNavigation.setNavigationRoutes(listOf(route))
+        diagnostics.event("route_set", mapOf("origin" to origin, "route_id" to route.id, "duration_s" to route.directionsRoute.duration()))
+    }
+
+    private fun stopNavigation(reason: String) {
+        generation++
+        planJob?.cancel()
+        retryJob?.cancel()
+        diagnostics.event("navigation_stop", mapOf("reason" to reason))
+        val nav = MapboxNavigationApp.current()
+        nav?.setNavigationRoutes(emptyList())
+        activeRoute = null
+        plannedRoute = null
+        destination = null
+        offRoute = false
+        if (simulating && nav != null) {
+            nav.mapboxReplayer.stop()
+            nav.mapboxReplayer.clearEvents()
+            replayProgressObserver?.let { nav.unregisterRouteProgressObserver(it) }
+            replayProgressObserver = null
+            nav.stopTripSession()
+            tripSessionStarted = false
+            startRealTripSessionIfPossible()
+        }
+        simulating = false
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        clearRouteLine()
+        hideBanner()
+        render(UiState.IDLE)
+        diagnostics.startSession("app")
+    }
+
+    // ---------------------------------------------------------------- recálculo pelo motor
+
+    private fun replanFromCurrentPosition(trigger: String) {
+        val target = destination ?: return
+        if (uiState != UiState.NAVIGATING) return
+        if (planJob?.isActive == true) return
+        val origin = currentOrigin() ?: return
+        val gen = ++generation
+        retryJob?.cancel()
+        showBanner(getString(R.string.replanning), warning = false)
+        diagnostics.event("replan_start", mapOf("trigger" to trigger, "lat" to origin.first.lat, "lng" to origin.first.lng, "brg" to origin.second))
+        val startedAt = System.currentTimeMillis()
+        planJob = lifecycleScope.launch {
+            val decision = authority.authorize(origin.first, target, origin.second)
+            // Resposta de uma geração antiga ou de uma navegação já encerrada: descartar (achado R3).
+            if (gen != generation || uiState != UiState.NAVIGATING) {
+                diagnostics.event("replan_discarded", mapOf("gen" to gen))
+                return@launch
+            }
+            logDecision("replan", decision, System.currentTimeMillis() - startedAt)
+            when (decision) {
+                is AuthorityDecision.Approved -> {
+                    setActiveRoute(decision.route, origin = "replan")
+                    hideBanner()
+                    binding.maneuverView.visibility = View.VISIBLE
+                }
+                is AuthorityDecision.NoValidRoute -> {
+                    // Sem rota válida: remove a rota antiga (instruções inválidas) e avisa com clareza.
+                    activeRoute = null
+                    mapboxNavigation.setNavigationRoutes(emptyList())
+                    scheduleRetry(getString(R.string.no_safe_route))
+                }
+                is AuthorityDecision.ProviderFailed -> scheduleRetry(getString(R.string.router_failed))
+            }
+        }
+    }
+
+    /** Nova tentativa a cada 10 s enquanto a navegação estiver ativa e sem rota válida. */
+    private fun scheduleRetry(message: String) {
+        showBanner(message, warning = true)
+        retryJob?.cancel()
+        retryJob = lifecycleScope.launch {
+            delay(10_000)
+            if (uiState == UiState.NAVIGATING && (offRoute || activeRoute == null)) {
+                replanFromCurrentPosition("retry")
+            }
+        }
+    }
+
+    private fun logDecision(kind: String, decision: AuthorityDecision, elapsedMs: Long) {
+        diagnostics.event(
+            "${kind}_result",
+            mapOf(
+                "authority" to authority.name,
+                "result" to decision.javaClass.simpleName,
+                "elapsed_ms" to elapsedMs,
+                "attempts" to describe(decision.attempts),
+            ),
+        )
+    }
+
+    private fun describe(attempts: List<PlanAttempt>) = attempts.joinToString(" | ") {
+        "${it.index}:${it.kind} ex=${it.exclusions} via=${it.via} cand=${it.candidates} " +
+            "unsafe=${it.unsafeFairIds.joinToString(",")} err=${it.error ?: "-"} ${it.elapsedMs}ms"
+    }
+
+    // ---------------------------------------------------------------- estados de tela
+
+    private fun render(state: UiState) {
+        uiState = state
+        val navigating = state == UiState.NAVIGATING
+        binding.searchCard.visibility = if (state == UiState.IDLE || state == UiState.PREVIEW) View.VISIBLE else View.GONE
+        binding.previewCard.visibility = if (state == UiState.PREVIEW) View.VISIBLE else View.GONE
+        binding.tripProgressCard.visibility = if (navigating) View.VISIBLE else View.INVISIBLE
+        binding.soundButton.visibility = if (navigating) View.VISIBLE else View.INVISIBLE
+        binding.routeOverview.visibility = if (navigating) View.VISIBLE else View.INVISIBLE
+        binding.diagnosticsButton.visibility = if (navigating) View.GONE else View.VISIBLE
+        if (!navigating) {
+            binding.maneuverView.visibility = View.INVISIBLE
+            binding.recenter.visibility = View.INVISIBLE
+        }
+        when (state) {
+            UiState.PLANNING -> showBanner(getString(R.string.planning), warning = false)
+            UiState.IDLE -> if (binding.statusBanner.tag != "warning") showBanner(getString(R.string.long_press_hint), warning = false)
+            UiState.PREVIEW -> hideBanner()
+            UiState.NAVIGATING -> hideBanner()
+        }
+    }
+
+    private fun showBanner(text: String, warning: Boolean) {
+        binding.statusBanner.text = text
+        binding.statusBanner.tag = if (warning) "warning" else "info"
+        binding.statusBanner.setBackgroundColor(
+            ContextCompat.getColor(this, if (warning) R.color.banner_warning else R.color.banner_info),
+        )
+        binding.statusBanner.visibility = View.VISIBLE
+    }
+
+    private fun hideBanner() {
+        binding.statusBanner.tag = null
+        binding.statusBanner.visibility = View.GONE
+    }
+
+    private companion object {
+        const val FAIRS_SOURCE = "rota-livre-fairs"
+        const val FAIRS_LAYER = "rota-livre-fairs-layer"
+    }
+}

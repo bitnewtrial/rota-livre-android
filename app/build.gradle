@@ -1,0 +1,80 @@
+apply plugin: 'com.android.application'
+
+def mapboxPublicToken = System.getenv('MAPBOX_ACCESS_TOKEN') ?: (project.findProperty('MAPBOX_ACCESS_TOKEN') ?: '')
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'br.com.rotalivre'
+    compileSdkVersion 37
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId 'br.com.rotalivre'
+        minSdkVersion 26
+        targetSdkVersion 37
+        versionCode buildNumber
+        versionName "0.1.${buildNumber}"
+        // Token público (pk.*) do Mapbox. Lido pelo SDK a partir deste recurso.
+        resValue 'string', 'mapbox_access_token', mapboxPublicToken
+        // Marco B: navegação convencional. Marco D: true liga o motor de feiras como autoridade das rotas.
+        buildConfigField 'boolean', 'FAIR_ENGINE_ENABLED', (project.findProperty('FAIR_ENGINE_ENABLED') ?: 'false')
+    }
+
+    // Chave de TESTE fora do repositório: o CI recebe o arquivo e as senhas por segredos do GitHub.
+    // Sem eles, o build usa a chave de debug padrão (instalar uma versão nova exige desinstalar a anterior).
+    // A publicação na Play Store usará outra chave, nunca esta.
+    def testKeystore = System.getenv('RL_TEST_KEYSTORE_PATH')
+    signingConfigs {
+        if (testKeystore && file(testKeystore).exists()) {
+            testKey {
+                storeFile file(testKeystore)
+                storePassword System.getenv('RL_TEST_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RL_TEST_KEY_ALIAS')
+                keyPassword System.getenv('RL_TEST_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (testKeystore && file(testKeystore).exists()) signingConfig signingConfigs.testKey
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        viewBinding true
+        buildConfig true
+        resValues true
+    }
+
+    lint {
+        abortOnError false
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+dependencies {
+    implementation "com.mapbox.navigationcore:navigation:3.34.2"
+    implementation "com.mapbox.navigationcore:ui-components:3.34.2"
+
+    implementation "androidx.core:core-ktx:1.19.1"
+    implementation "androidx.appcompat:appcompat:1.8.0"
+    implementation "com.google.android.material:material:1.14.0"
+    implementation "androidx.constraintlayout:constraintlayout:2.2.2"
+    implementation "androidx.cardview:cardview:1.0.0"
+    implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.11.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0"
+
+    testImplementation 'junit:junit:4.13.2'
+}

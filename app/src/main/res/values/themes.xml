@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="route_green">#2FD07F</color>
+    <color name="fair_orange">#F59B3C</color>
+    <color name="panel">#F2FFFFFF</color>
+    <color name="text_primary">#12181E</color>
+    <color name="banner_warning">#E6B3261E</color>
+    <color name="banner_info">#E6212A33</color>
+    <color name="launcher_background">#212A33</color>
+
+    <style name="Theme.RotaLivre" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/route_green</item>
+        <item name="colorSecondary">@color/fair_orange</item>
+    </style>
+</resources>

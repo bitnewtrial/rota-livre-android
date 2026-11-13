@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rota Livre</string>
+    <string name="search_hint">Para onde? (endereço em São Paulo)</string>
+    <string name="search">Buscar</string>
+    <string name="start_navigation">Iniciar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="simulate">Simular trajeto (teste)</string>
+    <string name="diagnostics">Diagnóstico</string>
+    <string name="planning">Calculando rota sem feiras…</string>
+    <string name="replanning">Recalculando a partir da sua posição, mantendo as feiras bloqueadas…</string>
+    <string name="no_safe_route">Não há rota conhecida que evite as feiras ativas a partir daqui. Siga com atenção; vou tentar de novo em instantes.</string>
+    <string name="no_safe_route_plan">Não encontrei rota que evite todas as feiras ativas até esse destino.</string>
+    <string name="router_failed">Serviço de rotas indisponível. Verifique a internet; vou tentar de novo.</string>
+    <string name="arrived">Você chegou ao destino.</string>
+    <string name="token_missing">Token público do Mapbox ausente neste build. O mapa não vai carregar.</string>
+    <string name="permission_needed">O Rota Livre precisa da sua localização para navegar.</string>
+    <string name="long_press_hint">Busque um endereço ou toque e segure no mapa para escolher o destino.</string>
+</resources>

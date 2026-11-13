@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone provisório: seta de navegação verde contornando um ponto laranja (feira). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F59B3C"
+        android:pathData="M70,62m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path
+        android:fillColor="#2FD07F"
+        android:pathData="M54,26 L74,76 L54,66 L34,76 Z" />
+</vector>
