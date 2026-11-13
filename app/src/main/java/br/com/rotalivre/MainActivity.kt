@@ -53,6 +53,7 @@ import com.mapbox.maps.plugin.LocationPuck2D
 import com.mapbox.maps.plugin.animation.camera
 import com.mapbox.maps.plugin.gestures.gestures
 import com.mapbox.maps.plugin.locationcomponent.location
+import com.mapbox.navigation.base.ExperimentalPreviewMapboxNavigationAPI
 import com.mapbox.navigation.base.TimeFormat
 import com.mapbox.navigation.base.formatter.DistanceFormatterOptions
 import com.mapbox.navigation.base.options.NavigationOptions
@@ -115,6 +116,7 @@ import kotlin.math.roundToInt
  * Hoje a autoridade é a navegação convencional (Marco B); no Marco D passa a ser o motor de feiras,
  * trocando apenas [BuildConfig.FAIR_ENGINE_ENABLED].
  */
+@OptIn(ExperimentalPreviewMapboxNavigationAPI::class) // simulação de trajeto (replay), como no exemplo oficial
 class MainActivity : AppCompatActivity() {
 
     private enum class UiState { IDLE, PLANNING, PREVIEW, NAVIGATING }
