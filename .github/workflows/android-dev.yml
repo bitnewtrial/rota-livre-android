@@ -27,7 +27,7 @@ jobs:
       - name: Testes do motor Rota Livre
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        run: ./gradlew --no-daemon :app:testDevUnitTest
+        run: ./gradlew --no-daemon :app:testDebugUnitTest # no AGP 9, testes unitários só existem para o build debug (mesmo código)
 
       - name: Preparar chave de teste
         env:
