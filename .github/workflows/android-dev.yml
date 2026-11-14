@@ -24,6 +24,7 @@ jobs:
       # Mesma chave de debug em todos os builds DEV: assim um APK DEV novo instala por cima do anterior.
       # (Sem isso, cada execução gera uma chave nova e o Android exige desinstalar antes.)
       - name: Reaproveitar chave de debug da DEV
+        id: devkey
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -59,7 +60,23 @@ jobs:
           if [ -z "$MAPBOX_ACCESS_TOKEN" ]; then
             echo "::warning::Segredo MAPBOX_ACCESS_TOKEN não configurado: o APK abre, mas o mapa não carrega."
           fi
-          ./gradlew --no-daemon :app:assembleDev
+          # Etapa 1 do Marco D: motor de feiras como autoridade das rotas, só na DEV.
+          # A versão estável (android.yml) continua com o padrão false (navegação convencional).
+          ./gradlew --no-daemon :app:assembleDev -PFAIR_ENGINE_ENABLED=true
+
+      - name: Conferir motor de feiras e assinatura da DEV
+        env:
+          KEY_RESTORED: ${{ steps.devkey.outputs.cache-hit }}
+        run: |
+          CONFIG=$(find app/build/generated -path '*dev*' -name BuildConfig.java | head -1)
+          if [ -z "$CONFIG" ]; then echo "::error::BuildConfig da DEV não encontrado"; exit 1; fi
+          if ! grep -q 'FAIR_ENGINE_ENABLED = true' "$CONFIG"; then
+            echo "::error::A DEV saiu sem o motor de feiras"; grep FAIR_ENGINE_ENABLED "$CONFIG"; exit 1
+          fi
+          echo "::notice::Motor de feiras ativo na DEV ($(grep -o 'FAIR_ENGINE_ENABLED = true' "$CONFIG"))"
+          echo "::notice::Chave de debug da DEV anterior restaurada: ${KEY_RESTORED:-false}"
+          FP=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: //')
+          echo "::notice::Certificado da DEV (SHA-256 público): $FP"
 
       - name: Publicar APK DEV
         uses: actions/upload-artifact@v4
