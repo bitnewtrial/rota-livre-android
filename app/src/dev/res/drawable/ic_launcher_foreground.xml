@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone da versão DEV: o mesmo da estável, com a marca "DEV" embaixo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F59B3C"
+        android:pathData="M70,58m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <path
+        android:fillColor="#2FD07F"
+        android:pathData="M54,26 L72,70 L54,61 L36,70 Z" />
+    <!-- Faixa e letras D E V -->
+    <path
+        android:fillColor="#F59B3C"
+        android:pathData="M37,73 L71,73 Q73,73 73,75 L73,83 Q73,85 71,85 L37,85 Q35,85 35,83 L35,75 Q35,73 37,73 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#212A33"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M44.5,76 L44.5,82 L47,82 Q49.5,82 49.5,79 Q49.5,76 47,76 Z M55.5,76 L52.5,76 L52.5,82 L55.5,82 M52.5,79 L55,79 M58.5,76 L61,82 L63.5,76" />
+</vector>

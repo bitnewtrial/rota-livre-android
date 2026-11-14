@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sobrescreve apenas o nome exibido na versão DEV. -->
+<resources>
+    <string name="app_name">Rota Livre DEV</string>
+</resources>

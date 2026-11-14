@@ -46,6 +46,14 @@ android {
         release {
             minifyEnabled false
         }
+        // Versão de testes "Rota Livre DEV": instala lado a lado com a estável (br.com.rotalivre),
+        // com dados locais separados. Nome e ícone vêm de src/dev/res.
+        dev {
+            initWith debug
+            applicationIdSuffix '.dev'
+            versionNameSuffix '-dev'
+            matchingFallbacks = ['debug']
+        }
     }
 
     buildFeatures {
