@@ -37,10 +37,10 @@
     </LinearLayout>
 
     <ImageButton
-        android:id="@+id/suggestionSetHome"
+        android:id="@+id/suggestionAction"
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:background="@android:color/transparent"
-        android:contentDescription="@string/planner_set_home"
-        android:src="@drawable/ic_planner_home_add" />
+        android:contentDescription="@string/planner_add_favorite"
+        android:src="@drawable/ic_planner_star_add" />
 </LinearLayout>

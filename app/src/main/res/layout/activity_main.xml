@@ -13,6 +13,16 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <!-- Altura da barra de status do Android (definida pelos insets em MainActivity.setupMapChrome).
+         O mapa continua em tela cheia; só os componentes superiores começam abaixo daqui. -->
+    <Space
+        android:id="@+id/statusBarSpacer"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <!-- Instrução de manobra (durante a navegação) -->
     <com.mapbox.navigation.ui.components.maneuver.view.MapboxManeuverView
         android:id="@+id/maneuverView"
@@ -22,7 +32,7 @@
         android:visibility="invisible"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toBottomOf="@id/statusBarSpacer" />
 
     <!-- Avisos do motor (recálculo, sem rota segura) -->
     <TextView
@@ -237,7 +247,7 @@
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    android:id="@+id/homeChip"
+                    android:id="@+id/favoritesChip"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
                     android:background="@drawable/bg_planner_chip"
@@ -253,13 +263,13 @@
                         android:layout_height="20dp"
                         android:layout_marginEnd="8dp"
                         android:importantForAccessibility="no"
-                        android:src="@drawable/ic_planner_home" />
+                        android:src="@drawable/ic_planner_favorites" />
 
                     <TextView
-                        android:id="@+id/homeChipText"
+                        android:id="@+id/favoritesChipText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/planner_home"
+                        android:text="@string/planner_favorites"
                         android:textColor="@color/rl_text"
                         android:textSize="15sp"
                         android:textStyle="bold" />

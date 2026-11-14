@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,7 +19,7 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import br.com.rotalivre.R
 import br.com.rotalivre.data.GeocodingClient
-import br.com.rotalivre.data.HomeStore
+import br.com.rotalivre.data.FavoritesStore
 import br.com.rotalivre.data.Place
 import br.com.rotalivre.databinding.ActivityMainBinding
 import br.com.rotalivre.engine.LatLng
@@ -28,7 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Painel de busca e planejamento (ORIGEM, DESTINO, sugestões, Casa, "Calcular rota livre").
+ * Painel de busca e planejamento (ORIGEM, DESTINO, sugestões, Favoritos, "Calcular rota livre").
  *
  * Só cuida da interface. A busca usa o [GeocodingClient] existente; o cálculo é entregue à
  * MainActivity por [onCalculate], que segue o fluxo de autorização de rota já testado.
@@ -38,7 +39,7 @@ class PlannerPanel(
     private val activity: AppCompatActivity,
     private val binding: ActivityMainBinding,
     private val geocoding: GeocodingClient,
-    private val homeStore: HomeStore,
+    private val favorites: FavoritesStore,
     /** Última posição conhecida, usada só para priorizar sugestões próximas. */
     private val nearLocation: () -> LatLng?,
     private val log: (String, Map<String, Any?>) -> Unit,
@@ -59,6 +60,9 @@ class PlannerPanel(
 
     /** Evita que textos escritos pelo próprio app disparem nova busca. */
     private var updatingText = false
+
+    /** A lista de Favoritos está aberta no lugar das sugestões. */
+    private var showingFavorites = false
 
     val originIsCurrentLocation: Boolean get() = originIsGps
 
@@ -98,7 +102,7 @@ class PlannerPanel(
             updateControls()
             binding.destinationInput.requestFocus()
         }
-        binding.homeChip.setOnClickListener { useHome() }
+        binding.favoritesChip.setOnClickListener { toggleFavorites() }
         binding.calculateButton.setOnClickListener {
             val destination = destinationPlace ?: return@setOnClickListener
             if (!originIsGps && originPlace == null) return@setOnClickListener
@@ -216,9 +220,20 @@ class PlannerPanel(
             detail.text = place.detail
             detail.visibility = if (place.detail.isBlank()) View.GONE else View.VISIBLE
             row.findViewById<View>(R.id.suggestionBody).setOnClickListener { selectPlace(field, place) }
-            row.findViewById<ImageButton>(R.id.suggestionSetHome).setOnClickListener { saveHome(place) }
+            row.findViewById<ImageButton>(R.id.suggestionAction).apply {
+                setImageResource(R.drawable.ic_planner_star_add)
+                contentDescription = activity.getString(R.string.planner_add_favorite)
+                setOnClickListener { addFavorite(place) }
+            }
             list.addView(row)
         }
+        showingFavorites = false
+        showList()
+    }
+
+    /** Mostra a lista (sugestões ou favoritos) com altura máxima, para não cobrir a tela. */
+    private fun showList() {
+        val list = binding.suggestionsList
         binding.suggestionsScroll.visibility = View.VISIBLE
         // Altura máxima da lista, para o painel não cobrir a tela com o teclado aberto.
         binding.suggestionsScroll.post {
@@ -256,24 +271,74 @@ class PlannerPanel(
         }
     }
 
-    // ------------------------------------------------------------ Casa
+    // ------------------------------------------------------------ Favoritos
 
-    private fun useHome() {
-        val home = homeStore.load()
-        if (home == null) {
-            showStatus(activity.getString(R.string.planner_home_not_set), loading = false)
+    private fun toggleFavorites() {
+        if (showingFavorites) {
+            clearSuggestions()
             return
         }
-        // Casa vai para o último campo que a pessoa usou (ORIGEM ou DESTINO); no início, DESTINO.
-        log("planner_home_used", mapOf("field" to activeField.name))
-        selectPlace(activeField, home)
+        showFavorites()
     }
 
-    private fun saveHome(place: Place) {
-        homeStore.save(place)
-        log("planner_home_saved", mapOf("lat" to place.location.lat, "lng" to place.location.lng))
-        Toast.makeText(activity, activity.getString(R.string.planner_home_saved, label(place)), Toast.LENGTH_SHORT).show()
+    private fun showFavorites() {
+        searchGeneration++
+        searchJob?.cancel()
+        val saved = favorites.load()
+        val list = binding.suggestionsList
+        list.removeAllViews()
+        if (saved.isEmpty()) {
+            hideSuggestionList()
+            showStatus(activity.getString(R.string.planner_favorites_empty), loading = false)
+            showingFavorites = true
+            return
+        }
+        // O favorito escolhido vai para o campo em uso (ORIGEM ou DESTINO); no início, DESTINO.
+        showStatus(activity.getString(R.string.planner_favorites_title, fieldName(activeField)), loading = false)
+        val inflater = LayoutInflater.from(activity)
+        saved.forEach { place ->
+            val row = inflater.inflate(R.layout.item_planner_suggestion, list, false)
+            row.findViewById<TextView>(R.id.suggestionName).text = place.name
+            val detail = row.findViewById<TextView>(R.id.suggestionDetail)
+            detail.text = place.detail
+            detail.visibility = if (place.detail.isBlank()) View.GONE else View.VISIBLE
+            row.findViewById<View>(R.id.suggestionBody).setOnClickListener {
+                log("planner_favorite_used", mapOf("field" to activeField.name))
+                selectPlace(activeField, place)
+            }
+            row.findViewById<ImageButton>(R.id.suggestionAction).apply {
+                setImageResource(R.drawable.ic_planner_clear)
+                contentDescription = activity.getString(R.string.planner_remove_favorite)
+                setOnClickListener { confirmRemoveFavorite(place) }
+            }
+            list.addView(row)
+        }
+        showList()
+        showingFavorites = true
     }
+
+    private fun addFavorite(place: Place) {
+        val added = favorites.add(place)
+        log("planner_favorite_added", mapOf("added" to added, "lat" to place.location.lat, "lng" to place.location.lng))
+        val message = if (added) R.string.planner_favorite_added else R.string.planner_favorite_exists
+        Toast.makeText(activity, activity.getString(message, place.name), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmRemoveFavorite(place: Place) {
+        AlertDialog.Builder(activity)
+            .setMessage(activity.getString(R.string.planner_remove_favorite_confirm, place.name))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.planner_remove) { _, _ ->
+                favorites.remove(place)
+                log("planner_favorite_removed", emptyMap())
+                showFavorites()
+            }
+            .show()
+    }
+
+    private fun fieldName(field: Field) = activity.getString(
+        if (field == Field.ORIGIN) R.string.planner_origin_label else R.string.planner_destination_label,
+    )
 
     // ------------------------------------------------------------ estado visual
 
@@ -304,6 +369,7 @@ class PlannerPanel(
     }
 
     private fun hideSuggestionList() {
+        showingFavorites = false
         binding.suggestionsList.removeAllViews()
         binding.suggestionsScroll.visibility = View.GONE
     }

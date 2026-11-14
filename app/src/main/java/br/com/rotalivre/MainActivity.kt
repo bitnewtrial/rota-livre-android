@@ -15,10 +15,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import br.com.rotalivre.data.FairRepository
 import br.com.rotalivre.data.GeocodingClient
-import br.com.rotalivre.data.HomeStore
+import br.com.rotalivre.data.FavoritesStore
 import br.com.rotalivre.data.Place
 import br.com.rotalivre.databinding.ActivityMainBinding
 import br.com.rotalivre.diagnostics.DiagnosticsLog
@@ -51,6 +53,7 @@ import com.mapbox.maps.plugin.LocationPuck2D
 import com.mapbox.maps.plugin.animation.camera
 import com.mapbox.maps.plugin.gestures.gestures
 import com.mapbox.maps.plugin.locationcomponent.location
+import com.mapbox.maps.plugin.scalebar.scalebar
 import com.mapbox.navigation.base.ExperimentalPreviewMapboxNavigationAPI
 import com.mapbox.navigation.base.TimeFormat
 import com.mapbox.navigation.base.formatter.DistanceFormatterOptions
@@ -384,6 +387,7 @@ class MainActivity : AppCompatActivity() {
         setupCamera()
         setupNavigationUi()
         setupMap()
+        setupMapChrome()
         setupControls()
         setupPlannerPanel()
         requestPermissionsIfNeeded()
@@ -477,6 +481,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Ajustes visuais da tela, sem tocar na câmera:
+     * - a escala gráfica do Mapbox (barra preta com distâncias no canto superior esquerdo) é desligada;
+     * - os componentes superiores (manobras, avisos, som, recentralizar) começam abaixo da barra de status,
+     *   pelo espaçador statusBarSpacer. O mapa continua ocupando a tela toda.
+     */
+    private fun setupMapChrome() {
+        binding.mapView.scalebar.enabled = false
+        val spacer = binding.statusBarSpacer
+        ViewCompat.setOnApplyWindowInsetsListener(spacer) { view, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()).top
+            val params = view.layoutParams
+            if (params.height != top) {
+                params.height = top
+                view.layoutParams = params
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(spacer)
+    }
+
     /** Feiras ativas hoje como pontos laranja (só as ativas, como na versão web). */
     private fun addFairsLayer(style: Style) {
         style.addSource(geoJsonSource(FAIRS_SOURCE) {}.featureCollection(activeFairsCollection()))
@@ -540,7 +565,7 @@ class MainActivity : AppCompatActivity() {
             activity = this,
             binding = binding,
             geocoding = geocoding,
-            homeStore = HomeStore(this),
+            favorites = FavoritesStore(this),
             nearLocation = { navigationLocationProvider.lastLocation?.let { LatLng(it.latitude, it.longitude) } },
             log = { type, fields -> diagnostics.event(type, fields) },
             onCalculate = { origin, target ->

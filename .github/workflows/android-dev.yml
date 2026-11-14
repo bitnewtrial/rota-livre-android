@@ -21,6 +21,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Mesma chave de debug em todos os builds DEV: assim um APK DEV novo instala por cima do anterior.
+      # (Sem isso, cada execução gera uma chave nova e o Android exige desinstalar antes.)
+      - name: Reaproveitar chave de debug da DEV
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: rota-livre-dev-debug-keystore-v1
+
       - name: Aceitar licenças do Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
