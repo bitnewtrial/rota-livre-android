@@ -13,57 +13,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Busca de destino (fora da navegação) -->
-    <androidx.cardview.widget.CardView
-        android:id="@+id/searchCard"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_margin="12dp"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="6dp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="8dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/searchInput"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:hint="@string/search_hint"
-                    android:imeOptions="actionSearch"
-                    android:importantForAutofill="no"
-                    android:inputType="textPostalAddress"
-                    android:maxLines="1" />
-
-                <Button
-                    android:id="@+id/searchButton"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="48dp"
-                    android:text="@string/search" />
-            </LinearLayout>
-
-            <ListView
-                android:id="@+id/searchResults"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxHeight="280dp"
-                android:visibility="gone" />
-        </LinearLayout>
-    </androidx.cardview.widget.CardView>
-
     <!-- Instrução de manobra (durante a navegação) -->
     <com.mapbox.navigation.ui.components.maneuver.view.MapboxManeuverView
         android:id="@+id/maneuverView"
@@ -121,71 +70,6 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/routeOverview" />
 
-    <!-- Prévia da rota -->
-    <androidx.cardview.widget.CardView
-        android:id="@+id/previewCard"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_margin="12dp"
-        android:visibility="gone"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="8dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:id="@+id/previewTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/previewDetail"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="14sp" />
-
-            <CheckBox
-                android:id="@+id/simulateCheck"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/simulate" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="end"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/cancelButton"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/cancel" />
-
-                <Button
-                    android:id="@+id/startButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/start_navigation" />
-            </LinearLayout>
-        </LinearLayout>
-    </androidx.cardview.widget.CardView>
-
     <!-- Progresso da viagem (durante a navegação) -->
     <androidx.cardview.widget.CardView
         android:id="@+id/tripProgressCard"
@@ -213,6 +97,334 @@
             app:srcCompat="@android:drawable/ic_menu_close_clear_cancel" />
     </androidx.cardview.widget.CardView>
 
+    <!-- Painel de busca e planejamento do Rota Livre (fora da navegação ativa). -->
+    <LinearLayout
+        android:id="@+id/plannerPanel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_planner_panel"
+        android:clickable="true"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="12dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <View
+            android:layout_width="40dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_planner_handle" />
+
+        <!-- ===== Busca: origem, destino, sugestões, Casa, calcular ===== -->
+        <LinearLayout
+            android:id="@+id/searchCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/RotaLivre.PlannerLabel"
+                android:text="@string/planner_origin_label" />
+
+            <LinearLayout
+                android:id="@+id/originField"
+                style="@style/RotaLivre.PlannerField">
+
+                <View
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:background="@drawable/bg_dot_green" />
+
+                <EditText
+                    android:id="@+id/originInput"
+                    style="@style/RotaLivre.PlannerInput"
+                    android:hint="@string/planner_origin_hint"
+                    android:imeOptions="actionNext" />
+
+                <ImageButton
+                    android:id="@+id/originLocateButton"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_planner_round_button"
+                    android:contentDescription="@string/planner_use_my_location"
+                    android:src="@drawable/ic_planner_locate" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/RotaLivre.PlannerLabel"
+                android:layout_marginTop="14dp"
+                android:text="@string/planner_destination_label" />
+
+            <LinearLayout
+                android:id="@+id/destinationField"
+                style="@style/RotaLivre.PlannerField">
+
+                <View
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:background="@drawable/bg_dot_white" />
+
+                <EditText
+                    android:id="@+id/destinationInput"
+                    style="@style/RotaLivre.PlannerInput"
+                    android:hint="@string/planner_destination_hint"
+                    android:imeOptions="actionSearch" />
+
+                <ImageButton
+                    android:id="@+id/destinationClearButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="@string/planner_clear"
+                    android:src="@drawable/ic_planner_clear"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Estado da busca: carregando, sem resultados, erro, dica -->
+            <LinearLayout
+                android:id="@+id/suggestionsStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:id="@+id/suggestionsProgress"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="10dp"
+                    android:indeterminateTint="@color/rl_green_bright" />
+
+                <TextView
+                    android:id="@+id/suggestionsStatusText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/rl_text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- Sugestões de endereço (preenchidas pelo PlannerPanel) -->
+            <ScrollView
+                android:id="@+id/suggestionsScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/suggestionsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/homeChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_planner_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="18dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="8dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_planner_home" />
+
+                    <TextView
+                        android:id="@+id/homeChipText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/planner_home"
+                        android:textColor="@color/rl_text"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/originNotice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/planner_manual_origin_notice"
+                android:textColor="@color/rl_warning_text"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/calculateButton"
+                style="@style/RotaLivre.PrimaryButton"
+                android:layout_marginTop="16dp"
+                android:enabled="false"
+                android:text="@string/planner_calculate"
+                app:icon="@drawable/ic_planner_route"
+                app:iconGravity="textStart"
+                app:iconPadding="12dp"
+                app:iconTint="@color/rl_primary_button_text" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="8dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_planner_star" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/planner_search_scope"
+                    android:textColor="@color/rl_text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== Prévia: carregamento, tempo, distância, simular, iniciar, cancelar ===== -->
+        <LinearLayout
+            android:id="@+id/previewCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/previewLoading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="18dp"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginEnd="14dp"
+                    android:indeterminateTint="@color/rl_green_bright" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/planner_calculating"
+                    android:textColor="@color/rl_text"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <!-- Prévia compacta: precisa caber nos 200 dp que a câmera reserva embaixo na visão geral. -->
+            <LinearLayout
+                android:id="@+id/previewContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/previewTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:maxLines="1"
+                        android:textColor="@color/rl_text"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <CheckBox
+                        android:id="@+id/simulateCheck"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:buttonTint="@color/rl_green_bright"
+                        android:minHeight="40dp"
+                        android:text="@string/simulate_short"
+                        android:textColor="@color/rl_text"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/previewDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/rl_label"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/previewOriginNotice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="@string/planner_manual_origin_start_notice"
+                    android:textColor="@color/rl_warning_text"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/cancelButton"
+                        style="@style/RotaLivre.SecondaryButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:text="@string/cancel" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/startButton"
+                        style="@style/RotaLivre.PrimaryButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1.4"
+                        android:text="@string/start_navigation" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
     <Button
         android:id="@+id/diagnosticsButton"
         style="@style/Widget.MaterialComponents.Button.TextButton"
@@ -221,7 +433,7 @@
         android:layout_margin="8dp"
         android:text="@string/diagnostics"
         android:textSize="11sp"
-        app:layout_constraintBottom_toTopOf="@id/previewCard"
+        app:layout_constraintBottom_toTopOf="@id/plannerPanel"
         app:layout_constraintStart_toStartOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

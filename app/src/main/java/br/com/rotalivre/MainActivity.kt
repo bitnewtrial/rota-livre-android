@@ -8,12 +8,8 @@ import android.content.res.Resources
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -22,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import br.com.rotalivre.data.FairRepository
 import br.com.rotalivre.data.GeocodingClient
+import br.com.rotalivre.data.HomeStore
 import br.com.rotalivre.data.Place
 import br.com.rotalivre.databinding.ActivityMainBinding
 import br.com.rotalivre.diagnostics.DiagnosticsLog
@@ -34,6 +31,7 @@ import br.com.rotalivre.navigation.ConventionalAuthority
 import br.com.rotalivre.navigation.FairEngineAuthority
 import br.com.rotalivre.navigation.MapboxRouteProvider
 import br.com.rotalivre.navigation.RouteAuthority
+import br.com.rotalivre.ui.PlannerPanel
 import com.mapbox.bindgen.Expected
 import com.mapbox.common.location.Location
 import com.mapbox.geojson.Feature
@@ -160,7 +158,11 @@ class MainActivity : AppCompatActivity() {
     private var generation = 0
     private var planJob: Job? = null
     private var retryJob: Job? = null
-    private var searchResults: List<Place> = emptyList()
+    private lateinit var plannerPanel: PlannerPanel
+
+    /** Origem usada na prévia atual: GPS (navegação real permitida) ou endereço digitado (só simulação). */
+    private var planOriginIsGps = true
+    private var planOriginLabel = ""
 
     private val pixelDensity = Resources.getSystem().displayMetrics.density
     private val overviewPadding by lazy { EdgeInsets(140.0 * pixelDensity, 40.0 * pixelDensity, 200.0 * pixelDensity, 40.0 * pixelDensity) }
@@ -383,6 +385,7 @@ class MainActivity : AppCompatActivity() {
         setupNavigationUi()
         setupMap()
         setupControls()
+        setupPlannerPanel()
         requestPermissionsIfNeeded()
         render(UiState.IDLE)
     }
@@ -465,7 +468,9 @@ class MainActivity : AppCompatActivity() {
             if (BuildConfig.FAIR_ENGINE_ENABLED) addFairsLayer(style)
             binding.mapView.gestures.addOnMapLongClickListener { point ->
                 if (uiState == UiState.IDLE || uiState == UiState.PREVIEW) {
-                    chooseDestination(LatLng(point.latitude(), point.longitude()), "Ponto escolhido no mapa")
+                    plannerPanel.setDestinationFromMap(
+                        Place("Ponto escolhido no mapa", "", LatLng(point.latitude(), point.longitude())),
+                    )
                 }
                 true
             }
@@ -502,19 +507,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupControls() {
-        binding.searchButton.setOnClickListener { runSearch() }
-        binding.searchInput.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
-                runSearch(); true
-            } else false
-        }
-        binding.searchResults.setOnItemClickListener { _, _, position, _ ->
-            val place = searchResults.getOrNull(position) ?: return@setOnItemClickListener
-            binding.searchResults.visibility = View.GONE
-            hideKeyboard()
-            chooseDestination(place.location, listOf(place.name, place.detail).filter { it.isNotBlank() }.joinToString(", "))
-        }
         binding.startButton.setOnClickListener { startNavigation() }
+        binding.simulateCheck.setOnCheckedChangeListener { _, _ -> updateStartAvailability() }
         binding.cancelButton.setOnClickListener { cancelPreview() }
         binding.stop.setOnClickListener { stopNavigation(reason = "user_stop") }
         binding.recenter.setOnClickListener { navigationCamera.requestNavigationCameraToFollowing() }
@@ -540,35 +534,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun runSearch() {
-        val query = binding.searchInput.text.toString().trim()
-        if (query.length < 3) return
-        hideKeyboard()
-        lifecycleScope.launch {
-            try {
-                val near = navigationLocationProvider.lastLocation?.let { LatLng(it.latitude, it.longitude) }
-                searchResults = geocoding.search(query, near)
-                if (searchResults.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "Nenhum endereço encontrado.", Toast.LENGTH_SHORT).show()
-                    binding.searchResults.visibility = View.GONE
-                } else {
-                    binding.searchResults.adapter = ArrayAdapter(
-                        this@MainActivity,
-                        android.R.layout.simple_list_item_1,
-                        searchResults.map { listOf(it.name, it.detail).filter { s -> s.isNotBlank() }.joinToString("\n") },
-                    )
-                    binding.searchResults.visibility = View.VISIBLE
-                }
-            } catch (e: Exception) {
-                diagnostics.event("search_error", mapOf("msg" to e.message))
-                Toast.makeText(this@MainActivity, "Busca indisponível: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
+    /** Painel de busca e planejamento: só interface; o cálculo segue por [chooseDestination]. */
+    private fun setupPlannerPanel() {
+        plannerPanel = PlannerPanel(
+            activity = this,
+            binding = binding,
+            geocoding = geocoding,
+            homeStore = HomeStore(this),
+            nearLocation = { navigationLocationProvider.lastLocation?.let { LatLng(it.latitude, it.longitude) } },
+            log = { type, fields -> diagnostics.event(type, fields) },
+            onCalculate = { origin, target ->
+                chooseDestination(target.location, placeLabel(target), manualOrigin = origin)
+            },
+        )
+        plannerPanel.setup()
     }
 
-    private fun hideKeyboard() {
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(binding.searchInput.windowToken, 0)
-    }
+    private fun placeLabel(place: Place) = listOf(place.name, place.detail).filter { it.isNotBlank() }.joinToString(", ")
 
     // ---------------------------------------------------------------- planejamento inicial
 
@@ -579,19 +561,31 @@ class MainActivity : AppCompatActivity() {
         return LatLng(location.latitude, location.longitude) to bearing
     }
 
-    private fun chooseDestination(target: LatLng, label: String) {
-        val origin = currentOrigin()
+    /**
+     * [manualOrigin] nulo = origem pelo GPS (posição e rumo atuais, como antes).
+     * Origem digitada vale para a prévia e para a simulação; a navegação real exige o GPS.
+     */
+    private fun chooseDestination(target: LatLng, label: String, manualOrigin: Place? = null) {
+        val origin = if (manualOrigin != null) manualOrigin.location to null else currentOrigin()
         if (origin == null) {
-            showBanner("Aguardando sua localização pelo GPS…", warning = false)
+            showBanner(getString(R.string.planner_waiting_gps), warning = false)
             return
         }
+        planOriginIsGps = manualOrigin == null
+        planOriginLabel = if (manualOrigin == null) getString(R.string.planner_my_location) else placeLabel(manualOrigin)
         destination = target
         destinationLabel = label
         val gen = ++generation
         planJob?.cancel()
         if (BuildConfig.FAIR_ENGINE_ENABLED) refreshFairsLayer()
         render(UiState.PLANNING)
-        diagnostics.event("plan_start", mapOf("dest_lat" to target.lat, "dest_lng" to target.lng, "label" to label, "authority" to authority.name))
+        diagnostics.event(
+            "plan_start",
+            mapOf(
+                "dest_lat" to target.lat, "dest_lng" to target.lng, "label" to label,
+                "origin_gps" to planOriginIsGps, "authority" to authority.name,
+            ),
+        )
         val startedAt = System.currentTimeMillis()
         planJob = lifecycleScope.launch {
             val decision = authority.authorize(origin.first, target, origin.second)
@@ -631,8 +625,17 @@ class MainActivity : AppCompatActivity() {
         val minutes = (route.directionsRoute.duration() / 60.0).roundToInt().coerceAtLeast(1)
         val km = route.directionsRoute.distance() / 1000.0
         binding.previewTitle.text = "$minutes min • ${"%.1f".format(km).replace('.', ',')} km"
-        binding.previewDetail.text = "Destino: $destinationLabel\n$summary"
+        // Máximo de duas linhas: a prévia precisa caber na margem inferior da visão geral da câmera.
+        binding.previewDetail.text =
+            if (planOriginIsGps) "Para: $destinationLabel\n$summary" else "De: $planOriginLabel\nPara: $destinationLabel"
         render(UiState.PREVIEW)
+        updateStartAvailability()
+    }
+
+    /** Navegação real só com origem no GPS; com origem digitada, apenas simulação. */
+    private fun updateStartAvailability() {
+        binding.startButton.isEnabled = planOriginIsGps || binding.simulateCheck.isChecked
+        binding.previewOriginNotice.visibility = if (planOriginIsGps) View.GONE else View.VISIBLE
     }
 
     private fun cancelPreview() {
@@ -792,8 +795,12 @@ class MainActivity : AppCompatActivity() {
     private fun render(state: UiState) {
         uiState = state
         val navigating = state == UiState.NAVIGATING
-        binding.searchCard.visibility = if (state == UiState.IDLE || state == UiState.PREVIEW) View.VISIBLE else View.GONE
-        binding.previewCard.visibility = if (state == UiState.PREVIEW) View.VISIBLE else View.GONE
+        binding.plannerPanel.visibility = if (navigating) View.GONE else View.VISIBLE
+        binding.searchCard.visibility = if (state == UiState.IDLE) View.VISIBLE else View.GONE
+        binding.previewCard.visibility = if (state == UiState.PLANNING || state == UiState.PREVIEW) View.VISIBLE else View.GONE
+        binding.previewLoading.visibility = if (state == UiState.PLANNING) View.VISIBLE else View.GONE
+        binding.previewContent.visibility = if (state == UiState.PREVIEW) View.VISIBLE else View.GONE
+        if (navigating && ::plannerPanel.isInitialized) plannerPanel.hideKeyboard()
         binding.tripProgressCard.visibility = if (navigating) View.VISIBLE else View.INVISIBLE
         binding.soundButton.visibility = if (navigating) View.VISIBLE else View.INVISIBLE
         binding.routeOverview.visibility = if (navigating) View.VISIBLE else View.INVISIBLE
@@ -803,8 +810,9 @@ class MainActivity : AppCompatActivity() {
             binding.recenter.visibility = View.INVISIBLE
         }
         when (state) {
-            UiState.PLANNING -> showBanner(getString(R.string.planning), warning = false)
-            UiState.IDLE -> if (binding.statusBanner.tag != "warning") showBanner(getString(R.string.long_press_hint), warning = false)
+            // Carregamento e dicas agora aparecem no painel; avisos (tag "warning") continuam no topo.
+            UiState.PLANNING -> hideBanner() // nova tentativa: avisos antigos deixam de valer
+            UiState.IDLE -> if (binding.statusBanner.tag != "warning") hideBanner()
             UiState.PREVIEW -> hideBanner()
             UiState.NAVIGATING -> hideBanner()
         }

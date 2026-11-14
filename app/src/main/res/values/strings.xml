@@ -16,4 +16,27 @@
     <string name="token_missing">Token público do Mapbox ausente neste build. O mapa não vai carregar.</string>
     <string name="permission_needed">O Rota Livre precisa da sua localização para navegar.</string>
     <string name="long_press_hint">Busque um endereço ou toque e segure no mapa para escolher o destino.</string>
+    <!-- Painel de busca e planejamento -->
+    <string name="planner_origin_label">ORIGEM</string>
+    <string name="planner_destination_label">DESTINO</string>
+    <string name="planner_origin_hint">De onde você sai?</string>
+    <string name="planner_destination_hint">Para onde você vai?</string>
+    <string name="planner_my_location">Minha localização</string>
+    <string name="planner_use_my_location">Usar minha localização como origem</string>
+    <string name="planner_clear">Limpar</string>
+    <string name="planner_home">Casa</string>
+    <string name="planner_calculate">Calcular rota livre</string>
+    <string name="planner_search_scope">Buscas limitadas à região de São Paulo.</string>
+    <string name="planner_searching">Buscando endereços…</string>
+    <string name="planner_no_results">Nenhum endereço encontrado. Tente rua e número ou o nome do lugar.</string>
+    <string name="planner_search_failed">Busca indisponível. Verifique a internet.</string>
+    <string name="planner_type_more">Digite pelo menos 3 letras.</string>
+    <string name="planner_home_not_set">Casa ainda não definida: busque o endereço e toque no ícone de casa ao lado da sugestão.</string>
+    <string name="planner_home_saved">Casa salva: %1$s</string>
+    <string name="planner_set_home">Salvar como Casa</string>
+    <string name="planner_waiting_gps">Aguardando sua localização pelo GPS…</string>
+    <string name="planner_manual_origin_notice">Origem digitada: vale para ver a rota e simular. Para navegar, toque na seta e use Minha localização.</string>
+    <string name="planner_manual_origin_start_notice">Origem digitada: só simulação. Para navegar, use Minha localização.</string>
+    <string name="planner_calculating">Calculando rota livre…</string>
+    <string name="simulate_short">Simular</string>
 </resources>

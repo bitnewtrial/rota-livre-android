@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Identidade visual do painel de busca e planejamento do Rota Livre. -->
+<resources>
+    <color name="rl_panel">#0E1A24</color>
+    <color name="rl_field">#162430</color>
+    <color name="rl_field_stroke">#2A3A48</color>
+    <color name="rl_text">#FFFFFF</color>
+    <color name="rl_text_secondary">#9AA8B5</color>
+    <color name="rl_label">#C9D3DC</color>
+    <color name="rl_green">#2EBD6B</color>
+    <color name="rl_green_bright">#3BE07F</color>
+    <color name="rl_green_dark_text">#0B2A17</color>
+    <color name="rl_disabled">#2A3A48</color>
+    <color name="rl_warning_text">#FFC56B</color>
+    <color name="rl_handle">#3A4A58</color>
+</resources>
