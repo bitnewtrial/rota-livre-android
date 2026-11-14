@@ -48,9 +48,50 @@ jobs:
             echo "::error::Segredos da DEV ausentes:$missing. A DEV não é gerada sem a sua chave fixa."
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rl-test.jks"
-          if ! keytool -list -keystore "$RUNNER_TEMP/rl-test.jks" -storepass:env RL_TEST_KEYSTORE_PASSWORD -alias "$RL_TEST_KEY_ALIAS" > /dev/null; then
-            echo "::error::A chave de teste não abre com a senha e o alias informados."
+
+          # Diagnóstico sanitizado: só formato, nunca o conteúdo (senhas, Base64 e chave ficam ocultos).
+          describe() {
+            local v="$1" notes=""
+            case "$v" in *$'\r'*) notes="$notes CR(\\r)";; esac
+            case "$v" in *$'\n'*) notes="$notes quebra-de-linha";; esac
+            [[ "$v" =~ ^[[:space:]] || "$v" =~ [[:space:]]$ ]] && notes="$notes espaço-nas-pontas"
+            printf '%s' "$v" | LC_ALL=C grep -q '[^ -~]' && notes="$notes caracteres-não-ASCII"
+            echo "${notes:- ok}"
+          }
+          echo "::notice::RL_DEV_KEYSTORE_PASSWORD:$(describe "$RL_TEST_KEYSTORE_PASSWORD")"
+          echo "::notice::RL_DEV_KEY_PASSWORD:$(describe "$RL_TEST_KEY_PASSWORD")"
+          echo "::notice::RL_DEV_KEY_ALIAS:$(describe "$RL_TEST_KEY_ALIAS")"
+          if [ "$RL_TEST_KEYSTORE_PASSWORD" = "$RL_TEST_KEY_PASSWORD" ]; then
+            echo "::notice::Senha do arquivo e senha da chave: iguais"
+          else
+            echo "::notice::Senha do arquivo e senha da chave: diferentes"
+          fi
+
+          # Base64 não contém espaços nem quebras de linha: removê-los não altera a chave.
+          B64_WS=$(printf '%s' "$KEYSTORE_B64" | tr -cd ' \r\n\t' | wc -c)
+          if ! printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/rl-test.jks" 2>/dev/null; then
+            echo "::error::RL_DEV_KEYSTORE_B64 não é Base64 válido."
+            exit 1
+          fi
+          JKS_BYTES=$(stat -c %s "$RUNNER_TEMP/rl-test.jks")
+          JKS_FIRST=$(head -c 1 "$RUNNER_TEMP/rl-test.jks" | od -An -tx1 | tr -d ' ')
+          JKS_SHA=$(sha256sum "$RUNNER_TEMP/rl-test.jks" | awk '{print toupper($1)}')
+          echo "::notice::Arquivo decodificado: $JKS_BYTES bytes, primeiro byte 0x$JKS_FIRST (PKCS12 começa com 0x30), espaços/quebras removidos do Base64: $B64_WS"
+          echo "::notice::SHA-256 do arquivo .jks decodificado: $JKS_SHA"
+
+          # 1) Abre o arquivo só com a senha, sem alias, e mostra a mensagem real do keytool.
+          if ! OUT=$(keytool -list -v -keystore "$RUNNER_TEMP/rl-test.jks" -storetype PKCS12 -storepass:env RL_TEST_KEYSTORE_PASSWORD 2>&1); then
+            echo "::error::keytool não abriu o arquivo com RL_DEV_KEYSTORE_PASSWORD: $(echo "$OUT" | grep -m1 -i 'error\|exception' | cut -c1-200)"
+            exit 1
+          fi
+          ALIASES=$(echo "$OUT" | sed -n 's/^Alias name: //p' | tr '\n' ' ')
+          CERT_SHA=$(echo "$OUT" | grep -m1 'SHA256:' | sed 's/.*SHA256: //')
+          echo "::notice::Arquivo aberto. Alias encontrado(s): $ALIASES"
+          echo "::notice::SHA-256 do certificado decodificado: $CERT_SHA"
+
+          # 2) Confere o alias informado.
+          if ! OUT=$(keytool -list -keystore "$RUNNER_TEMP/rl-test.jks" -storetype PKCS12 -storepass:env RL_TEST_KEYSTORE_PASSWORD -alias "$RL_TEST_KEY_ALIAS" 2>&1); then
+            echo "::error::Alias de RL_DEV_KEY_ALIAS não encontrado no arquivo: $(echo "$OUT" | grep -m1 -i 'error\|exception' | cut -c1-200)"
             exit 1
           fi
           echo "RL_TEST_KEYSTORE_PATH=$RUNNER_TEMP/rl-test.jks" >> "$GITHUB_ENV"
