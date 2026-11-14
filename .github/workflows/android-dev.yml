@@ -21,15 +21,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Mesma chave de debug em todos os builds DEV: assim um APK DEV novo instala por cima do anterior.
-      # (Sem isso, cada execução gera uma chave nova e o Android exige desinstalar antes.)
-      - name: Reaproveitar chave de debug da DEV
-        id: devkey
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: rota-livre-dev-debug-keystore-v1
-
       - name: Aceitar licenças do Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
@@ -38,24 +29,39 @@ jobs:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
         run: ./gradlew --no-daemon :app:testDebugUnitTest # no AGP 9, testes unitários só existem para o build debug (mesmo código)
 
-      - name: Preparar chave de teste
+      # A DEV só é gerada com a sua própria chave fixa (segredos RL_DEV_*, exclusivos deste workflow;
+      # a versão estável usa outros segredos e não é afetada). Um APK DEV novo sempre instala por cima
+      # do anterior. Sem a chave, o build para aqui e nenhum APK é publicado.
+      # Os segredos entram no Gradle pelas variáveis RL_TEST_* que o app/build.gradle já lê.
+      - name: Preparar chave de teste fixa
         env:
-          KEYSTORE_B64: ${{ secrets.RL_TEST_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ secrets.RL_DEV_KEYSTORE_B64 }}
+          RL_TEST_KEYSTORE_PASSWORD: ${{ secrets.RL_DEV_KEYSTORE_PASSWORD }}
+          RL_TEST_KEY_ALIAS: ${{ secrets.RL_DEV_KEY_ALIAS }}
+          RL_TEST_KEY_PASSWORD: ${{ secrets.RL_DEV_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rl-test.jks"
-            echo "RL_TEST_KEYSTORE_PATH=$RUNNER_TEMP/rl-test.jks" >> "$GITHUB_ENV"
-          else
-            echo "::warning::Sem chave de teste: APK assinado com chave de debug temporária."
+          [ -n "$KEYSTORE_B64" ] || missing="$missing RL_DEV_KEYSTORE_B64"
+          [ -n "$RL_TEST_KEYSTORE_PASSWORD" ] || missing="$missing RL_DEV_KEYSTORE_PASSWORD"
+          [ -n "$RL_TEST_KEY_ALIAS" ] || missing="$missing RL_DEV_KEY_ALIAS"
+          [ -n "$RL_TEST_KEY_PASSWORD" ] || missing="$missing RL_DEV_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Segredos da DEV ausentes:$missing. A DEV não é gerada sem a sua chave fixa."
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rl-test.jks"
+          if ! keytool -list -keystore "$RUNNER_TEMP/rl-test.jks" -storepass:env RL_TEST_KEYSTORE_PASSWORD -alias "$RL_TEST_KEY_ALIAS" > /dev/null; then
+            echo "::error::A chave de teste não abre com a senha e o alias informados."
+            exit 1
+          fi
+          echo "RL_TEST_KEYSTORE_PATH=$RUNNER_TEMP/rl-test.jks" >> "$GITHUB_ENV"
 
       - name: Gerar APK DEV
         env:
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          RL_TEST_KEYSTORE_PASSWORD: ${{ secrets.RL_TEST_KEYSTORE_PASSWORD }}
-          RL_TEST_KEY_ALIAS: ${{ secrets.RL_TEST_KEY_ALIAS }}
-          RL_TEST_KEY_PASSWORD: ${{ secrets.RL_TEST_KEY_PASSWORD }}
+          RL_TEST_KEYSTORE_PASSWORD: ${{ secrets.RL_DEV_KEYSTORE_PASSWORD }}
+          RL_TEST_KEY_ALIAS: ${{ secrets.RL_DEV_KEY_ALIAS }}
+          RL_TEST_KEY_PASSWORD: ${{ secrets.RL_DEV_KEY_PASSWORD }}
         run: |
           if [ -z "$MAPBOX_ACCESS_TOKEN" ]; then
             echo "::warning::Segredo MAPBOX_ACCESS_TOKEN não configurado: o APK abre, mas o mapa não carrega."
@@ -66,7 +72,8 @@ jobs:
 
       - name: Conferir motor de feiras e assinatura da DEV
         env:
-          KEY_RESTORED: ${{ steps.devkey.outputs.cache-hit }}
+          RL_TEST_KEYSTORE_PASSWORD: ${{ secrets.RL_DEV_KEYSTORE_PASSWORD }}
+          RL_TEST_KEY_ALIAS: ${{ secrets.RL_DEV_KEY_ALIAS }}
         run: |
           CONFIG=$(find app/build/generated -path '*dev*' -name BuildConfig.java | head -1)
           if [ -z "$CONFIG" ]; then echo "::error::BuildConfig da DEV não encontrado"; exit 1; fi
@@ -74,9 +81,17 @@ jobs:
             echo "::error::A DEV saiu sem o motor de feiras"; grep FAIR_ENGINE_ENABLED "$CONFIG"; exit 1
           fi
           echo "::notice::Motor de feiras ativo na DEV ($(grep -o 'FAIR_ENGINE_ENABLED = true' "$CONFIG"))"
-          echo "::notice::Chave de debug da DEV anterior restaurada: ${KEY_RESTORED:-false}"
-          FP=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: //')
-          echo "::notice::Certificado da DEV (SHA-256 público): $FP"
+          # O APK precisa estar assinado com a chave fixa, e não com uma chave de debug temporária.
+          APK=$(ls app/build/outputs/apk/dev/*.apk | head -1)
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          APK_FP=$("$APKSIGNER" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+          KEY_FP=$(keytool -list -v -keystore "$RL_TEST_KEYSTORE_PATH" -storepass:env RL_TEST_KEYSTORE_PASSWORD -alias "$RL_TEST_KEY_ALIAS" \
+            | grep -m1 'SHA256:' | sed 's/.*SHA256: //' | tr -d ':' | tr 'A-F' 'a-f')
+          if [ -z "$APK_FP" ] || [ "$APK_FP" != "$KEY_FP" ]; then
+            echo "::error::O APK DEV não está assinado com a chave de teste fixa (APK=$APK_FP)."
+            exit 1
+          fi
+          echo "::notice::APK DEV assinado com a chave de teste fixa (SHA-256 público do certificado: $APK_FP)"
 
       - name: Publicar APK DEV
         uses: actions/upload-artifact@v4

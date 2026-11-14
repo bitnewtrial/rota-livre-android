@@ -29,6 +29,7 @@ import br.com.rotalivre.engine.FairCalendar
 import br.com.rotalivre.engine.LatLng
 import br.com.rotalivre.engine.PlanAttempt
 import br.com.rotalivre.navigation.AuthorityDecision
+import br.com.rotalivre.navigation.AuditingAuthority
 import br.com.rotalivre.navigation.ConventionalAuthority
 import br.com.rotalivre.navigation.FairEngineAuthority
 import br.com.rotalivre.navigation.MapboxRouteProvider
@@ -142,8 +143,10 @@ class MainActivity : AppCompatActivity() {
 
     private val routeProvider by lazy { MapboxRouteProvider(this, { mapboxNavigation }) }
     private val authority: RouteAuthority by lazy {
-        if (BuildConfig.FAIR_ENGINE_ENABLED) FairEngineAuthority(routeProvider, ::activeFairsNow)
+        val decider = if (BuildConfig.FAIR_ENGINE_ENABLED) FairEngineAuthority(routeProvider, ::activeFairsNow)
         else ConventionalAuthority(routeProvider)
+        // Só diagnóstico: repassa a mesma decisão e registra o evento route_audit (plano e recálculo).
+        AuditingAuthority(decider, ::activeFairsNow, diagnostics)
     }
 
     private var allFairs: List<Fair> = emptyList()
