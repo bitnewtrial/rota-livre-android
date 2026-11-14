@@ -50,6 +50,8 @@ jobs:
           fi
 
           # Diagnóstico sanitizado: só formato, nunca o conteúdo (senhas, Base64 e chave ficam ocultos).
+          # Nenhuma saída do keytool é repetida no log: ela pode conter o valor de um segredo, e o GitHub
+          # só mascara o valor inteiro, não trechos dele. As mensagens abaixo são textos fixos.
           describe() {
             local v="$1" notes=""
             case "$v" in *$'\r'*) notes="$notes CR(\\r)";; esac
@@ -81,7 +83,11 @@ jobs:
 
           # 1) Abre o arquivo só com a senha, sem alias, e mostra a mensagem real do keytool.
           if ! OUT=$(keytool -list -v -keystore "$RUNNER_TEMP/rl-test.jks" -storetype PKCS12 -storepass:env RL_TEST_KEYSTORE_PASSWORD 2>&1); then
-            echo "::error::keytool não abriu o arquivo com RL_DEV_KEYSTORE_PASSWORD: $(echo "$OUT" | grep -m1 -i 'error\|exception' | cut -c1-200)"
+            if echo "$OUT" | grep -qi 'password was incorrect'; then
+              echo "::error::RL_DEV_KEYSTORE_PASSWORD não abre o arquivo (senha incorreta)."
+            else
+              echo "::error::O arquivo de RL_DEV_KEYSTORE_B64 não pôde ser lido como PKCS12."
+            fi
             exit 1
           fi
           ALIASES=$(echo "$OUT" | sed -n 's/^Alias name: //p' | tr '\n' ' ')
@@ -91,7 +97,10 @@ jobs:
 
           # 2) Confere o alias informado.
           if ! OUT=$(keytool -list -keystore "$RUNNER_TEMP/rl-test.jks" -storetype PKCS12 -storepass:env RL_TEST_KEYSTORE_PASSWORD -alias "$RL_TEST_KEY_ALIAS" 2>&1); then
-            echo "::error::Alias de RL_DEV_KEY_ALIAS não encontrado no arquivo: $(echo "$OUT" | grep -m1 -i 'error\|exception' | cut -c1-200)"
+            hint=""
+            [ "$RL_TEST_KEY_ALIAS" = "$KEYSTORE_B64" ] && hint=" RL_DEV_KEY_ALIAS contém o mesmo valor de RL_DEV_KEYSTORE_B64."
+            [ -z "$hint" ] && [ ${#RL_TEST_KEY_ALIAS} -gt 64 ] && hint=" RL_DEV_KEY_ALIAS tem mais de 64 caracteres; parece conter outro valor."
+            echo "::error::O valor de RL_DEV_KEY_ALIAS não é um alias deste arquivo. Alias(es) do arquivo: ${ALIASES}.${hint}"
             exit 1
           fi
           echo "RL_TEST_KEYSTORE_PATH=$RUNNER_TEMP/rl-test.jks" >> "$GITHUB_ENV"
