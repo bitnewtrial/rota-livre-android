@@ -23,6 +23,7 @@ import br.com.rotalivre.data.FairRepository
 import br.com.rotalivre.data.GeocodingClient
 import br.com.rotalivre.data.FavoritesStore
 import br.com.rotalivre.data.Place
+import br.com.rotalivre.data.SearchBoxClient
 import br.com.rotalivre.databinding.ActivityMainBinding
 import br.com.rotalivre.diagnostics.DiagnosticsLog
 import br.com.rotalivre.engine.Fair
@@ -589,6 +590,8 @@ class MainActivity : AppCompatActivity() {
             favorites = FavoritesStore(this),
             nearLocation = { navigationLocationProvider.lastLocation?.let { LatLng(it.latitude, it.longitude) } },
             log = { type, fields -> diagnostics.event(type, fields) },
+            // Estabelecimentos por nome (Search Box); ruas e endereços continuam pela Geocoding v6.
+            searchBox = SearchBoxClient(getString(R.string.mapbox_access_token)),
             onCalculate = { origin, target ->
                 chooseDestination(target.location, placeLabel(target), manualOrigin = origin)
             },

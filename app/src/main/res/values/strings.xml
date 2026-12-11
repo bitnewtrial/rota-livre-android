@@ -84,4 +84,9 @@
     <string name="monitor_action_ignore">Ignorar esta feira</string>
     <string name="monitor_ended_arrived">Chegada ao destino: monitor de feiras encerrado.</string>
     <string name="monitor_ended_timeout">Monitor de feiras encerrado após 3 horas.</string>
+    <!-- Busca de estabelecimentos (Mapbox Search Box) -->
+    <string name="planner_poi_loading">Buscando o local escolhido…</string>
+    <string name="planner_poi_failed">Não foi possível obter esse local. Verifique a internet e toque de novo.</string>
+    <string name="planner_poi_out_of_area">Esse local fica fora da região atendida (Grande São Paulo).</string>
+    <string name="planner_poi_not_storable">Estabelecimentos encontrados pela busca não podem ser salvos nos Favoritos (regra de uso temporário da Mapbox). Para salvar, busque e favorite o endereço.</string>
 </resources>

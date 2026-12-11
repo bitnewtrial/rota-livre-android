@@ -21,17 +21,24 @@ import br.com.rotalivre.R
 import br.com.rotalivre.data.GeocodingClient
 import br.com.rotalivre.data.FavoritesStore
 import br.com.rotalivre.data.Place
+import br.com.rotalivre.data.PlaceSearchLogic
+import br.com.rotalivre.data.PoiDestination
+import br.com.rotalivre.data.SearchBoxClient
+import br.com.rotalivre.data.SearchItem
 import br.com.rotalivre.databinding.ActivityMainBinding
 import br.com.rotalivre.engine.LatLng
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Painel de busca e planejamento (ORIGEM, DESTINO, sugestões, Favoritos, "Calcular rota livre").
  *
- * Só cuida da interface. A busca usa o [GeocodingClient] existente; o cálculo é entregue à
+ * Só cuida da interface. A busca usa o [GeocodingClient] existente (ruas e endereços) e, quando
+ * disponível, a [SearchBoxClient] (estabelecimentos por nome); o cálculo é entregue à
  * MainActivity por [onCalculate], que segue o fluxo de autorização de rota já testado.
  * Nada aqui toca em câmera, GPS, navegação, recálculo ou motor de feiras.
  */
@@ -43,6 +50,8 @@ class PlannerPanel(
     /** Última posição conhecida, usada só para priorizar sugestões próximas. */
     private val nearLocation: () -> LatLng?,
     private val log: (String, Map<String, Any?>) -> Unit,
+    /** Busca de estabelecimentos (Search Box). Nulo = só a busca de endereços, como antes. */
+    private val searchBox: SearchBoxClient? = null,
     /** [origin] nulo = Minha localização (GPS). */
     private val onCalculate: (origin: Place?, destination: Place) -> Unit,
 ) {
@@ -187,19 +196,29 @@ class PlannerPanel(
 
     private suspend fun runSearch(field: Field, query: String, gen: Int) {
         showStatus(activity.getString(R.string.planner_searching), loading = true)
-        val results = try {
-            geocoding.search(query, nearLocation())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (gen != searchGeneration) return
-            log("search_error", mapOf("msg" to e.message))
+        val near = nearLocation()
+        // As duas fontes em paralelo; a falha de uma não derruba a outra (a de endereços é a reserva).
+        val (pois, addresses) = coroutineScope {
+            val poiCall = async { attempt { searchBox?.suggest(query, near) ?: emptyList() } }
+            val addressCall = async { attempt { geocoding.search(query, near).map { SearchItem.Address(it) } } }
+            poiCall.await() to addressCall.await()
+        }
+        // Resposta atrasada de uma digitação anterior: descartar.
+        if (gen != searchGeneration) return
+        pois.exceptionOrNull()?.let { log("search_error", mapOf("source" to "searchbox", "msg" to it.message)) }
+        addresses.exceptionOrNull()?.let { log("search_error", mapOf("source" to "geocoding", "msg" to it.message)) }
+        if (pois.isFailure && addresses.isFailure) {
             hideSuggestionList()
             showStatus(activity.getString(R.string.planner_search_failed), loading = false)
             return
         }
-        // Resposta atrasada de uma digitação anterior: descartar.
-        if (gen != searchGeneration) return
+        val poiList = pois.getOrDefault(emptyList())
+        val addressList = addresses.getOrDefault(emptyList())
+        val results = PlaceSearchLogic.merge(query, poiList, addressList)
+        log(
+            "search_results",
+            mapOf("pois" to poiList.size, "addresses" to addressList.size, "address_first" to PlaceSearchLogic.looksLikeAddress(query)),
+        )
         if (results.isEmpty()) {
             hideSuggestionList()
             showStatus(activity.getString(R.string.planner_no_results), loading = false)
@@ -209,26 +228,89 @@ class PlannerPanel(
         }
     }
 
-    private fun showSuggestions(field: Field, places: List<Place>) {
+    /** Executa uma busca sem engolir cancelamento (nova digitação). */
+    private suspend fun <T> attempt(block: suspend () -> List<T>): Result<List<T>> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    private fun showSuggestions(field: Field, items: List<SearchItem>) {
         val list = binding.suggestionsList
         list.removeAllViews()
         val inflater = LayoutInflater.from(activity)
-        places.forEach { place ->
+        items.forEach { item ->
             val row = inflater.inflate(R.layout.item_planner_suggestion, list, false)
-            row.findViewById<TextView>(R.id.suggestionName).text = place.name
+            row.findViewById<TextView>(R.id.suggestionName).text = item.name
             val detail = row.findViewById<TextView>(R.id.suggestionDetail)
-            detail.text = place.detail
-            detail.visibility = if (place.detail.isBlank()) View.GONE else View.VISIBLE
-            row.findViewById<View>(R.id.suggestionBody).setOnClickListener { selectPlace(field, place) }
+            detail.text = item.detail
+            detail.visibility = if (item.detail.isBlank()) View.GONE else View.VISIBLE
+            row.findViewById<View>(R.id.suggestionBody).setOnClickListener {
+                when (item) {
+                    is SearchItem.Address -> selectPlace(field, item.place)
+                    is SearchItem.Poi -> choosePoi(field, item)
+                }
+            }
             row.findViewById<ImageButton>(R.id.suggestionAction).apply {
                 setImageResource(R.drawable.ic_planner_star_add)
                 contentDescription = activity.getString(R.string.planner_add_favorite)
-                setOnClickListener { addFavorite(place) }
+                setOnClickListener {
+                    when (item) {
+                        is SearchItem.Address -> addFavorite(item.place)
+                        // Termos da Mapbox: dados da Search Box são de uso temporário; não vão para os Favoritos.
+                        is SearchItem.Poi -> {
+                            log("planner_favorite_blocked", mapOf("source" to "searchbox"))
+                            Toast.makeText(activity, R.string.planner_poi_not_storable, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
             }
             list.addView(row)
         }
         showingFavorites = false
         showList()
+    }
+
+    /** Estabelecimento escolhido: /retrieve (coordenadas e ponto de acesso) e só então a seleção. */
+    private fun choosePoi(field: Field, item: SearchItem.Poi) {
+        val client = searchBox ?: return
+        val gen = ++searchGeneration
+        searchJob?.cancel()
+        showStatus(activity.getString(R.string.planner_poi_loading), loading = true)
+        searchJob = activity.lifecycleScope.launch {
+            val retrieved = try {
+                client.retrieve(item)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen != searchGeneration) return@launch
+                log("poi_retrieve_error", mapOf("msg" to e.message))
+                showStatus(activity.getString(R.string.planner_poi_failed), loading = false)
+                return@launch
+            }
+            if (gen != searchGeneration) return@launch
+            when (val destination = PlaceSearchLogic.destinationFor(retrieved)) {
+                is PoiDestination.OutOfArea -> {
+                    log("poi_out_of_area", mapOf("name" to retrieved.name, "lat" to retrieved.location.lat, "lng" to retrieved.location.lng))
+                    showStatus(activity.getString(R.string.planner_poi_out_of_area), loading = false)
+                }
+                is PoiDestination.Ok -> {
+                    log(
+                        "poi_selected",
+                        mapOf(
+                            "name" to retrieved.name,
+                            "poi_lat" to retrieved.location.lat, "poi_lng" to retrieved.location.lng,
+                            "routable_points" to retrieved.routablePoints.size,
+                            "used_routable" to destination.usedRoutablePoint,
+                            "routable_offset_m" to destination.routableOffsetMeters?.toInt(),
+                        ),
+                    )
+                    selectPlace(field, destination.place)
+                }
+            }
+        }
     }
 
     /** Mostra a lista (sugestões ou favoritos) com altura máxima, para não cobrir a tela. */
@@ -250,6 +332,7 @@ class PlannerPanel(
     private fun selectPlace(field: Field, place: Place) {
         searchGeneration++
         searchJob?.cancel()
+        searchBox?.endSession() // a próxima digitação abre outra sessão da Search Box
         when (field) {
             Field.ORIGIN -> {
                 originIsGps = false
