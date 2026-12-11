@@ -64,6 +64,7 @@ import com.mapbox.maps.extension.style.sources.getSourceAs
 import com.mapbox.maps.plugin.LocationPuck2D
 import com.mapbox.maps.plugin.animation.camera
 import com.mapbox.maps.plugin.gestures.gestures
+import com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener
 import com.mapbox.maps.plugin.locationcomponent.location
 import com.mapbox.maps.plugin.scalebar.scalebar
 import com.mapbox.navigation.base.ExperimentalPreviewMapboxNavigationAPI
@@ -109,6 +110,7 @@ import com.mapbox.navigation.ui.maps.route.line.api.MapboxRouteLineApi
 import com.mapbox.navigation.ui.maps.route.line.api.MapboxRouteLineView
 import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineApiOptions
 import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewOptions
+import com.mapbox.navigation.ui.maps.route.line.model.RouteLineColorResources
 import com.mapbox.navigation.voice.api.MapboxSpeechApi
 import com.mapbox.navigation.voice.api.MapboxVoiceInstructionsPlayer
 import com.mapbox.navigation.voice.model.SpeechAnnouncement
@@ -180,6 +182,17 @@ class MainActivity : AppCompatActivity() {
     /** Origem usada na prévia atual: GPS (navegação real permitida) ou endereço digitado (só simulação). */
     private var planOriginIsGps = true
     private var planOriginLabel = ""
+
+    /** Chegada já tratada nesta navegação: a mensagem e a limpeza acontecem uma vez só. */
+    private var arrivalHandled = false
+    private var arrivalToast: Toast? = null
+
+    /** Posição do ícone do veículo: alimenta o trecho já percorrido (cinza) da linha da rota. */
+    private val traveledLineListener = OnIndicatorPositionChangedListener { point ->
+        if (uiState != UiState.NAVIGATING) return@OnIndicatorPositionChangedListener
+        val style = binding.mapView.mapboxMap.style ?: return@OnIndicatorPositionChangedListener
+        routeLineView.renderRouteLineUpdate(style, routeLineApi.updateTraveledRouteLine(point))
+    }
 
     // Experimental (poc-google-maps): Google Maps externo + monitor de feiras.
     private lateinit var handoffStore: HandoffStore
@@ -271,7 +284,11 @@ class MainActivity : AppCompatActivity() {
                 binding.maneuverView.renderManeuvers(maneuvers)
             },
         )
-        binding.tripProgressView.render(tripProgressApi.getTripProgress(routeProgress))
+        // Trecho já percorrido em cinza: o SDK recorta a mesma linha, sem recalcular a rota.
+        binding.mapView.mapboxMap.style?.let { style ->
+            routeLineApi.updateWithRouteProgress(routeProgress) { result -> routeLineView.renderRouteLineUpdate(style, result) }
+        }
+        renderTripProgress(routeProgress)
         logProgress(routeProgress)
     }
 
@@ -336,9 +353,11 @@ class MainActivity : AppCompatActivity() {
         override fun onWaypointArrival(routeProgress: RouteProgress) = Unit
         override fun onNextRouteLegStart(routeLegProgress: RouteLegProgress) = Unit
         override fun onFinalDestinationArrival(routeProgress: RouteProgress) {
+            // Uma vez por navegação: o SDK pode avisar de novo antes de a rota ser limpa.
+            if (arrivalHandled || uiState != UiState.NAVIGATING) return
+            arrivalHandled = true
             diagnostics.event("arrival")
-            Toast.makeText(this@MainActivity, R.string.arrived, Toast.LENGTH_LONG).show()
-            stopNavigation(reason = "arrival")
+            finishTripAtArrival()
         }
     }
 
@@ -411,12 +430,15 @@ class MainActivity : AppCompatActivity() {
         setupControls()
         setupPlannerPanel()
         setupGoogleMapsHandoff()
+        setupTripPanel()
         requestPermissionsIfNeeded()
         render(UiState.IDLE)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        binding.mapView.location.removeOnIndicatorPositionChangedListener(traveledLineListener)
+        arrivalToast?.cancel()
         maneuverApi.cancel()
         routeLineApi.cancel()
         routeLineView.cancel()
@@ -478,9 +500,17 @@ class MainActivity : AppCompatActivity() {
         )
         speechApi = MapboxSpeechApi(this, "pt-BR")
         voiceInstructionsPlayer = MapboxVoiceInstructionsPlayer(this, "pt-BR")
-        routeLineApi = MapboxRouteLineApi(MapboxRouteLineApiOptions.Builder().build())
+        // Linha "que some": o trecho atrás do veículo muda para cinza (o restante continua azul).
+        routeLineApi = MapboxRouteLineApi(MapboxRouteLineApiOptions.Builder().vanishingRouteLineEnabled(true).build())
         routeLineView = MapboxRouteLineView(
-            MapboxRouteLineViewOptions.Builder(this).routeLineBelowLayerId("road-label-navigation").build(),
+            MapboxRouteLineViewOptions.Builder(this)
+                .routeLineBelowLayerId("road-label-navigation")
+                .routeLineColorResources(
+                    RouteLineColorResources.Builder()
+                        .routeLineTraveledColor(ContextCompat.getColor(this, R.color.rl_route_traveled))
+                        .build(),
+                )
+                .build(),
         )
         routeArrowView = MapboxRouteArrowView(RouteArrowOptions.Builder(this).build())
     }
@@ -714,6 +744,8 @@ class MainActivity : AppCompatActivity() {
             showBanner(getString(R.string.google_blocked_navigation), warning = true)
             return
         }
+        arrivalHandled = false
+        clearTripPanel()
         val nav = mapboxNavigation
         simulating = binding.simulateCheck.isChecked
         diagnostics.startSession(if (simulating) "sim" else "trip")
@@ -1054,6 +1086,54 @@ class MainActivity : AppCompatActivity() {
             hideBanner()
             chooseDestination(target, label)
         }
+    }
+
+    // ---------------------------------------------------------------- painel de navegação e chegada
+
+    private fun setupTripPanel() {
+        // O painel fica acima da barra de navegação do sistema (tela de ponta a ponta no Android 15+).
+        val panel = binding.tripProgressCard
+        val basePadding = panel.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(panel) { view, insets ->
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, basePadding + bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(panel)
+        binding.mapView.location.addOnIndicatorPositionChangedListener(traveledLineListener)
+        clearTripPanel()
+    }
+
+    /** Tempo restante em destaque; distância e horário de chegada na linha de baixo. */
+    private fun renderTripProgress(progress: RouteProgress) {
+        val value = tripProgressApi.getTripProgress(progress)
+        val formatter = value.formatter
+        binding.tripTimeRemaining.text = formatter.getTimeRemaining(value.totalTimeRemaining).toString()
+        binding.tripDetails.text = getString(
+            R.string.trip_details,
+            formatter.getDistanceRemaining(value.distanceRemaining).toString(),
+            formatter.getEstimatedTimeToArrival(value.estimatedTimeToArrival).toString(),
+        )
+    }
+
+    private fun clearTripPanel() {
+        binding.tripTimeRemaining.text = "--"
+        binding.tripDetails.text = ""
+    }
+
+    /**
+     * Fim da viagem por chegada: encerra a navegação (rota, sessão de simulação, tela acesa),
+     * limpa o destino do painel de busca e mostra uma única mensagem curta.
+     * Não toca em Favoritos, base de feiras nem configurações.
+     */
+    private fun finishTripAtArrival() {
+        stopNavigation(reason = "arrival")
+        clearTripPanel()
+        binding.maneuverView.visibility = View.INVISIBLE
+        if (::plannerPanel.isInitialized) plannerPanel.resetForNewTrip()
+        arrivalToast?.cancel()
+        arrivalToast = Toast.makeText(this, R.string.arrived, Toast.LENGTH_LONG).also { it.show() }
+        diagnostics.event("trip_finished", mapOf("reason" to "arrival"))
     }
 
     // ---------------------------------------------------------------- estados de tela

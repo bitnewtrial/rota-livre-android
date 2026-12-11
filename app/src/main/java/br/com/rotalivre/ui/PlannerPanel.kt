@@ -138,6 +138,23 @@ class PlannerPanel(
         ViewCompat.requestApplyInsets(panel)
     }
 
+    /**
+     * Depois da chegada: painel limpo para uma nova viagem. Destino em branco, origem de volta para
+     * Minha localização, sem sugestões nem buscas pendentes. Favoritos não são tocados.
+     */
+    fun resetForNewTrip() {
+        searchGeneration++
+        searchJob?.cancel()
+        searchBox?.endSession()
+        destinationPlace = null
+        activeField = Field.DESTINATION
+        setText(binding.destinationInput, "")
+        setOriginToCurrentLocation()
+        clearSuggestions()
+        hideKeyboard()
+        log("planner_reset", mapOf("reason" to "arrival"))
+    }
+
     /** Destino escolhido fora do painel (toque longo no mapa): preenche e calcula, como o botão. */
     fun setDestinationFromMap(place: Place) {
         selectPlace(Field.DESTINATION, place)

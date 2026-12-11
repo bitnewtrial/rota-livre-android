@@ -89,4 +89,8 @@
     <string name="planner_poi_failed">Não foi possível obter esse local. Verifique a internet e toque de novo.</string>
     <string name="planner_poi_out_of_area">Esse local fica fora da região atendida (Grande São Paulo).</string>
     <string name="planner_poi_not_storable">Estabelecimentos encontrados pela busca não podem ser salvos nos Favoritos (regra de uso temporário da Mapbox). Para salvar, busque e favorite o endereço.</string>
+    <!-- Painel de navegação -->
+    <string name="trip_stop">Encerrar</string>
+    <string name="trip_stop_description">Encerrar navegação</string>
+    <string name="trip_details">%1$s · chegada %2$s</string>
 </resources>

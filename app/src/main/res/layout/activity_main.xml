@@ -80,32 +80,69 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/routeOverview" />
 
-    <!-- Progresso da viagem (durante a navegação) -->
-    <androidx.cardview.widget.CardView
+    <!-- Progresso da viagem (durante a navegação): tempo restante em destaque, distância e chegada
+         numa linha, botão Encerrar à direita. Mesmo fundo do painel de busca. -->
+    <LinearLayout
         android:id="@+id/tripProgressCard"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_planner_panel"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="24dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="14dp"
         android:visibility="invisible"
-        app:cardElevation="8dp"
-        app:cardUseCompatPadding="false"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
-        <com.mapbox.navigation.ui.components.tripprogress.view.MapboxTripProgressView
-            android:id="@+id/tripProgressView"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <ImageView
+            <TextView
+                android:id="@+id/tripTimeRemaining"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/rl_green_bright"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tripDetails"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/rl_label"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/stop"
-            android:layout_width="48dp"
+            style="@style/RotaLivre.SecondaryButton"
+            android:layout_width="wrap_content"
             android:layout_height="48dp"
-            android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="12dp"
-            android:contentDescription="@string/cancel"
-            app:srcCompat="@android:drawable/ic_menu_close_clear_cancel" />
-    </androidx.cardview.widget.CardView>
+            android:layout_marginStart="12dp"
+            android:contentDescription="@string/trip_stop_description"
+            android:minWidth="0dp"
+            android:paddingHorizontal="18dp"
+            android:text="@string/trip_stop"
+            android:textColor="@color/rl_stop_text"
+            android:textSize="16sp"
+            app:cornerRadius="24dp"
+            app:strokeColor="@color/rl_stop_stroke" />
+    </LinearLayout>
 
     <!-- Painel de busca e planejamento do Rota Livre (fora da navegação ativa). -->
     <LinearLayout

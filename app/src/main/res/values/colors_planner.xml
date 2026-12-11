@@ -13,4 +13,8 @@
     <color name="rl_disabled">#2A3A48</color>
     <color name="rl_warning_text">#FFC56B</color>
     <color name="rl_handle">#3A4A58</color>
+    <!-- Navigação: botão Encerrar e trecho já percorrido da rota -->
+    <color name="rl_stop_text">#FF8A80</color>
+    <color name="rl_stop_stroke">#5A2E33</color>
+    <color name="rl_route_traveled">#9AA4AD</color>
 </resources>
