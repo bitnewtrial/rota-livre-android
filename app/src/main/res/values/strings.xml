@@ -44,4 +44,44 @@
     <string name="planner_favorite_exists">Já está nos favoritos: %1$s</string>
     <string name="planner_remove_favorite_confirm">Excluir \"%1$s\" dos favoritos?</string>
     <string name="planner_remove">Excluir</string>
+    <!-- Experimental (poc-google-maps): Google Maps externo + monitor de feiras do Rota Livre -->
+    <string name="google_maps_button">Google</string>
+    <string name="google_maps_button_description">Ir com Google Maps</string>
+    <string name="google_confirm_title">Ir com Google Maps?</string>
+    <string name="google_confirm_message">O Google Maps vai escolher o próprio caminho e pode passar por ruas com feira.\n\nOs desvios do Rota Livre NÃO são transferidos: só o destino vai para o Google.\n\nEnquanto isso, o Rota Livre fica monitorando as feiras ativas e avisa quando houver uma à frente. Se quiser o desvio, toque em \"Ver desvio\" no aviso e encerre a navegação no Google Maps.</string>
+    <string name="google_confirm_destination_in_fair">Atenção: o destino fica dentro da área de uma feira ativa (%1$s).</string>
+    <string name="google_confirm_go">Abrir Google Maps</string>
+    <string name="google_test_all_fairs">Modo teste: considerar ativas todas as feiras da base</string>
+    <string name="google_not_installed_title">Google Maps não encontrado</string>
+    <string name="google_not_installed_message">O Google Maps não está instalado ou está desativado neste aparelho. Você pode navegar com o Rota Livre ou instalar o Google Maps.</string>
+    <string name="google_use_rota_livre">Navegar com Rota Livre</string>
+    <string name="google_install">Instalar Google Maps</string>
+    <string name="google_need_location">Para o monitor de feiras, o Rota Livre precisa da sua localização.</string>
+    <string name="google_need_gps_origin">Para ir com o Google Maps, a origem precisa ser Minha localização.</string>
+    <string name="google_preparing">Preparando o monitor de feiras…</string>
+    <string name="google_monitor_failed">Não foi possível iniciar o monitor de feiras. O Google Maps não foi aberto; você pode navegar com o Rota Livre.</string>
+    <string name="google_launch_failed">Não foi possível abrir o Google Maps. O monitor foi encerrado.</string>
+    <string name="google_return_title">Navegação pelo Google Maps</string>
+    <string name="google_return_active">O Rota Livre está monitorando as feiras até %1$s.\n\nPara usar o desvio do Rota Livre:\n1. Encerre a navegação no Google Maps (o Rota Livre não consegue fechá-la).\n2. Toque em \"Ver desvio\" para calcular a rota sem feiras a partir de onde você está.</string>
+    <string name="google_return_ended">O monitor de feiras terminou (viagem até %1$s).\n\nQuer calcular a rota sem feiras a partir de onde você está?</string>
+    <string name="google_return_detour">Ver desvio</string>
+    <string name="google_return_back">Voltar ao Google Maps</string>
+    <string name="google_return_finish">Encerrar monitor</string>
+    <string name="google_return_close">Concluir</string>
+    <string name="google_waiting_fresh_gps">Aguardando nova posição do GPS para calcular o desvio…</string>
+    <string name="google_no_fresh_gps">Sem posição nova do GPS. Verifique a localização e tente de novo.</string>
+    <string name="google_retry">Tentar de novo</string>
+    <string name="google_blocked_navigation">Encerre o modo Google Maps (toque em Ver desvio ou Encerrar monitor) antes de iniciar a navegação Rota Livre.</string>
+    <!-- Serviço de monitoramento -->
+    <string name="monitor_channel_ongoing">Monitor de feiras (em andamento)</string>
+    <string name="monitor_channel_alerts">Alertas de feira à frente</string>
+    <string name="monitor_ongoing_title">Rota Livre: monitorando feiras</string>
+    <string name="monitor_ongoing_text">Avisa quando houver feira ativa à frente. Não controla o Google Maps.</string>
+    <string name="monitor_gps_off">GPS desligado: sem monitoramento até ser ligado.</string>
+    <string name="monitor_action_open">Abrir Rota Livre</string>
+    <string name="monitor_action_stop">Encerrar</string>
+    <string name="monitor_action_detour">Ver desvio</string>
+    <string name="monitor_action_ignore">Ignorar esta feira</string>
+    <string name="monitor_ended_arrived">Chegada ao destino: monitor de feiras encerrado.</string>
+    <string name="monitor_ended_timeout">Monitor de feiras encerrado após 3 horas.</string>
 </resources>

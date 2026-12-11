@@ -420,14 +420,28 @@
                         android:layout_width="0dp"
                         android:layout_height="48dp"
                         android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
                         android:text="@string/cancel" />
+
+                    <!-- Experimental (poc-google-maps): opção secundária, na mesma linha para não aumentar a prévia. -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/googleMapsButton"
+                        style="@style/RotaLivre.SecondaryButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@string/google_maps_button_description"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/google_maps_button"
+                        android:textSize="15sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/startButton"
                         style="@style/RotaLivre.PrimaryButton"
                         android:layout_width="0dp"
                         android:layout_height="48dp"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="8dp"
                         android:layout_weight="1.4"
                         android:text="@string/start_navigation" />
                 </LinearLayout>

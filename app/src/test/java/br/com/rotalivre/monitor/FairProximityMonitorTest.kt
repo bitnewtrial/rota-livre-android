@@ -258,8 +258,8 @@ class FairProximityMonitorTest {
 
     @Test
     fun angleDiffWrapsCorrectly() {
-        assertEquals(20.0, FairProximityMonitor.angleDiff(350.0, 10.0))
-        assertEquals(-20.0, FairProximityMonitor.angleDiff(10.0, 350.0))
-        assertEquals(180.0, FairProximityMonitor.angleDiff(0.0, 180.0))
+        assertEquals(20.0, FairProximityMonitor.angleDiff(350.0, 10.0), 1e-9)
+        assertEquals(-20.0, FairProximityMonitor.angleDiff(10.0, 350.0), 1e-9)
+        assertEquals(180.0, FairProximityMonitor.angleDiff(0.0, 180.0), 1e-9)
     }
 }

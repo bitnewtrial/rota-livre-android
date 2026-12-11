@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.widget.CheckBox
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -28,6 +29,15 @@ import br.com.rotalivre.engine.Fair
 import br.com.rotalivre.engine.FairCalendar
 import br.com.rotalivre.engine.LatLng
 import br.com.rotalivre.engine.PlanAttempt
+import br.com.rotalivre.engine.RouteAudit
+import br.com.rotalivre.engine.RouteRequest
+import br.com.rotalivre.monitor.FairMonitorService
+import br.com.rotalivre.monitor.GoogleMapsHandoff
+import br.com.rotalivre.monitor.HandoffStore
+import br.com.rotalivre.monitor.ModeResult
+import br.com.rotalivre.monitor.NavMode
+import br.com.rotalivre.monitor.NavigationModeController
+import br.com.rotalivre.monitor.SessionAction
 import br.com.rotalivre.navigation.AuthorityDecision
 import br.com.rotalivre.navigation.AuditingAuthority
 import br.com.rotalivre.navigation.ConventionalAuthority
@@ -169,6 +179,12 @@ class MainActivity : AppCompatActivity() {
     /** Origem usada na prévia atual: GPS (navegação real permitida) ou endereço digitado (só simulação). */
     private var planOriginIsGps = true
     private var planOriginLabel = ""
+
+    // Experimental (poc-google-maps): Google Maps externo + monitor de feiras.
+    private lateinit var handoffStore: HandoffStore
+    private var navMode = NavigationModeController()
+    private var handoffDialog: AlertDialog? = null
+    private var handoffJob: Job? = null
 
     private val pixelDensity = Resources.getSystem().displayMetrics.density
     private val overviewPadding by lazy { EdgeInsets(140.0 * pixelDensity, 40.0 * pixelDensity, 200.0 * pixelDensity, 40.0 * pixelDensity) }
@@ -393,6 +409,7 @@ class MainActivity : AppCompatActivity() {
         setupMapChrome()
         setupControls()
         setupPlannerPanel()
+        setupGoogleMapsHandoff()
         requestPermissionsIfNeeded()
         render(UiState.IDLE)
     }
@@ -423,6 +440,7 @@ class MainActivity : AppCompatActivity() {
     private fun startRealTripSessionIfPossible() {
         val nav = MapboxNavigationApp.current() ?: return
         if (!hasLocationPermission() || tripSessionStarted) return
+        if (!navMode.mapboxSessionAllowed()) return // Google Maps em uso: nunca duas sessões ao mesmo tempo
         nav.startTripSession()
         tripSessionStarted = true
         simulating = false
@@ -689,6 +707,10 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun startNavigation() {
         val route = plannedRoute ?: return
+        if (navMode.startRotaLivreNavigation() is ModeResult.Refused) { // Google Maps em uso
+            showBanner(getString(R.string.google_blocked_navigation), warning = true)
+            return
+        }
         val nav = mapboxNavigation
         simulating = binding.simulateCheck.isChecked
         diagnostics.startSession(if (simulating) "sim" else "trip")
@@ -729,6 +751,7 @@ class MainActivity : AppCompatActivity() {
         planJob?.cancel()
         retryJob?.cancel()
         diagnostics.event("navigation_stop", mapOf("reason" to reason))
+        navMode.stopRotaLivreNavigation()
         val nav = MapboxNavigationApp.current()
         nav?.setNavigationRoutes(emptyList())
         activeRoute = null
@@ -818,6 +841,218 @@ class MainActivity : AppCompatActivity() {
             "unsafe=${it.unsafeFairIds.joinToString(",")} err=${it.error ?: "-"} ${it.elapsedMs}ms"
     }
 
+    // ---------------------------------------------------------------- experimental: Google Maps externo + monitor
+
+    /**
+     * Opção secundária "Ir com Google Maps" (branch poc-google-maps).
+     * O Google Maps recebe só o destino e escolhe o caminho; o Rota Livre não controla o Google.
+     * Enquanto isso, a sessão Mapbox fica parada e o [FairMonitorService] acompanha as feiras.
+     * Nada aqui altera o motor, a autoridade de rotas nem o recálculo.
+     */
+    private fun setupGoogleMapsHandoff() {
+        handoffStore = HandoffStore(this)
+        navMode = NavigationModeController(if (handoffStore.isActive()) NavMode.GOOGLE_HANDOFF else NavMode.ROTA_LIVRE_IDLE)
+        FairMonitorService.createChannels(this)
+        binding.googleMapsButton.setOnClickListener { onGoogleMapsClicked() }
+        diagnostics.event("handoff_state", mapOf("mode" to navMode.mode.name, "monitor_running" to FairMonitorService.running))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (intent?.getBooleanExtra(FairMonitorService.EXTRA_FROM_MONITOR, false) == true) {
+            diagnostics.event("handoff_return", mapOf("detour" to intent.getBooleanExtra(FairMonitorService.EXTRA_SHOW_DETOUR, false)))
+            intent.removeExtra(FairMonitorService.EXTRA_FROM_MONITOR)
+            intent.removeExtra(FairMonitorService.EXTRA_SHOW_DETOUR)
+        }
+        if (navMode.mode == NavMode.GOOGLE_HANDOFF) showHandoffDialog()
+    }
+
+    private fun onGoogleMapsClicked() {
+        val target = destination ?: return
+        if (uiState != UiState.PREVIEW) return
+        if (!planOriginIsGps) {
+            showBanner(getString(R.string.google_need_gps_origin), warning = true)
+            return
+        }
+        if (!hasLocationPermission()) {
+            showBanner(getString(R.string.google_need_location), warning = true)
+            requestPermissionsIfNeeded()
+            return
+        }
+        if (!GoogleMapsHandoff.isInstalled(this)) {
+            diagnostics.event("handoff_google_missing", emptyMap())
+            AlertDialog.Builder(this)
+                .setTitle(R.string.google_not_installed_title)
+                .setMessage(R.string.google_not_installed_message)
+                .setPositiveButton(R.string.google_use_rota_livre) { _, _ -> startNavigation() }
+                .setNeutralButton(R.string.google_install) { _, _ -> GoogleMapsHandoff.openStore(this) }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            return
+        }
+        val label = destinationLabel
+        val inFair = RouteAudit.fairsContaining(target, activeFairsNow())
+        val message = getString(R.string.google_confirm_message) +
+            if (inFair.isEmpty()) "" else "\n\n" + getString(R.string.google_confirm_destination_in_fair, inFair.first().fair.address)
+        // Só no build DEV: feiras simuladas (todas as da base como ativas), para testar sem ir até uma interdição real.
+        val testCheck = if (BuildConfig.BUILD_TYPE == "dev") CheckBox(this).apply {
+            text = getString(R.string.google_test_all_fairs)
+            val pad = (20 * pixelDensity).roundToInt()
+            setPadding(pad / 2, pad / 2, pad, 0)
+        } else null
+        AlertDialog.Builder(this)
+            .setTitle(R.string.google_confirm_title)
+            .setMessage(message)
+            .apply { if (testCheck != null) setView(testCheck) }
+            .setPositiveButton(R.string.google_confirm_go) { _, _ -> beginGoogleHandoff(target, label, testCheck?.isChecked == true) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun beginGoogleHandoff(target: LatLng, label: String, allFairsTest: Boolean) {
+        val origin = currentOrigin()
+        showBanner(getString(R.string.google_preparing), warning = false)
+        handoffJob?.cancel()
+        handoffJob = lifecycleScope.launch {
+            // Rota provável: a mais rápida da Mapbox, sem restrições. Só estimativa para o pré-aviso;
+            // não é a rota do Google. Falhou? Segue sem ela (o monitor usa só posição e rumo).
+            val probable: List<LatLng> = if (origin == null) emptyList() else try {
+                routeProvider.fetch(RouteRequest(origin.first, target, origin.second, exclusions = emptyList()))
+                    .minByOrNull { it.durationSeconds }?.geometry ?: emptyList()
+            } catch (e: Exception) {
+                diagnostics.event("handoff_probable_route_failed", mapOf("error" to (e.message ?: e.javaClass.simpleName)))
+                emptyList()
+            }
+            val result = navMode.requestGoogleHandoff()
+            if (result is ModeResult.Refused) {
+                showBanner(result.reason, warning = true)
+                return@launch
+            }
+            handoffStore.save(HandoffStore.Handoff(target, label, System.currentTimeMillis(), probable, allFairsTest))
+            diagnostics.event(
+                "handoff_start",
+                mapOf(
+                    "dest_lat" to target.lat, "dest_lng" to target.lng, "label" to label,
+                    "probable_route_points" to probable.size, "all_fairs_test" to allFairsTest,
+                ),
+            )
+            var opened = false
+            var monitorStarted = false
+            for (action in (result as ModeResult.Ok).actions) {
+                when (action) {
+                    SessionAction.STOP_MAPBOX_TRIP_SESSION -> {
+                        MapboxNavigationApp.current()?.stopTripSession()
+                        tripSessionStarted = false
+                        diagnostics.event("trip_session", mapOf("mode" to "stopped_for_google"))
+                    }
+                    SessionAction.START_FAIR_MONITOR -> {
+                        // Com o app ainda visível (exigência do Android para localização "durante o uso");
+                        // o Google só abre depois que o serviço confirmou que está em primeiro plano.
+                        FairMonitorService.start(this@MainActivity)
+                        val deadline = System.currentTimeMillis() + MONITOR_START_TIMEOUT_MS
+                        while (!FairMonitorService.running && System.currentTimeMillis() < deadline) delay(100)
+                        monitorStarted = FairMonitorService.running
+                        if (!monitorStarted) break
+                    }
+                    SessionAction.OPEN_GOOGLE_MAPS -> opened = GoogleMapsHandoff.launchNavigation(this@MainActivity, target)
+                    else -> Unit
+                }
+            }
+            hideBanner()
+            if (!monitorStarted || !opened) {
+                diagnostics.event("handoff_failed", mapOf("monitor_started" to monitorStarted, "google_opened" to opened))
+                finishHandoff(planDetour = false)
+                showBanner(getString(if (!monitorStarted) R.string.google_monitor_failed else R.string.google_launch_failed), warning = true)
+                return@launch
+            }
+            // A prévia antiga deixa de valer; o destino fica salvo no HandoffStore.
+            cancelPreview()
+        }
+    }
+
+    /** Tela de retorno: o usuário decide; o Rota Livre nunca fecha nem altera o Google Maps. */
+    private fun showHandoffDialog() {
+        if (handoffDialog?.isShowing == true) return
+        val saved = handoffStore.load()
+        if (saved == null) {
+            finishHandoff(planDetour = false)
+            return
+        }
+        val place = saved.label.ifBlank { "o destino" }
+        val running = FairMonitorService.running
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.google_return_title)
+            .setCancelable(false)
+            .setPositiveButton(R.string.google_return_detour) { _, _ -> finishHandoff(planDetour = true) }
+        if (running) {
+            builder.setMessage(getString(R.string.google_return_active, place))
+                .setNegativeButton(R.string.google_return_back) { _, _ ->
+                    diagnostics.event("handoff_back_to_google", emptyMap())
+                    if (!GoogleMapsHandoff.launchNavigation(this, saved.destination)) {
+                        showBanner(getString(R.string.google_launch_failed), warning = true)
+                        finishHandoff(planDetour = false)
+                    }
+                }
+                .setNeutralButton(R.string.google_return_finish) { _, _ -> finishHandoff(planDetour = false) }
+        } else {
+            builder.setMessage(getString(R.string.google_return_ended, place))
+                .setNegativeButton(R.string.google_return_close) { _, _ -> finishHandoff(planDetour = false) }
+        }
+        handoffDialog = builder.show()
+    }
+
+    /** Volta ao modo Rota Livre: encerra o monitor, retoma a sessão Mapbox e, se pedido, calcula o desvio. */
+    private fun finishHandoff(planDetour: Boolean) {
+        handoffJob?.cancel()
+        val saved = handoffStore.load()
+        val result = navMode.returnToRotaLivre(monitorAlreadyStopped = !FairMonitorService.running)
+        if (result is ModeResult.Ok) {
+            for (action in result.actions) {
+                when (action) {
+                    SessionAction.STOP_FAIR_MONITOR -> FairMonitorService.stop(this)
+                    SessionAction.START_MAPBOX_TRIP_SESSION -> startRealTripSessionIfPossible()
+                    else -> Unit
+                }
+            }
+        }
+        handoffStore.clear()
+        diagnostics.event("handoff_end", mapOf("detour" to planDetour, "had_state" to (saved != null)))
+        if (planDetour && saved != null) planDetourFromFreshGps(saved.destination, saved.label)
+    }
+
+    /**
+     * Desvio a partir da posição ATUAL: espera uma leitura nova da sessão Mapbox recém-retomada
+     * (a última posição guardada é de antes do Google Maps) e então usa o fluxo normal de
+     * planejamento ([chooseDestination]), com o motor e a autoridade de sempre.
+     */
+    private fun planDetourFromFreshGps(target: LatLng, label: String) {
+        val before = navigationLocationProvider.lastLocation
+        showBanner(getString(R.string.google_waiting_fresh_gps), warning = false)
+        handoffJob = lifecycleScope.launch {
+            val deadline = System.currentTimeMillis() + FRESH_GPS_TIMEOUT_MS
+            while (navigationLocationProvider.lastLocation == null || navigationLocationProvider.lastLocation === before) {
+                if (System.currentTimeMillis() > deadline) {
+                    hideBanner()
+                    diagnostics.event("handoff_detour_no_gps", emptyMap())
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage(R.string.google_no_fresh_gps)
+                        .setPositiveButton(R.string.google_retry) { _, _ -> planDetourFromFreshGps(target, label) }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                    return@launch
+                }
+                delay(500)
+            }
+            hideBanner()
+            chooseDestination(target, label)
+        }
+    }
+
     // ---------------------------------------------------------------- estados de tela
 
     private fun render(state: UiState) {
@@ -861,6 +1096,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        /** Espera máxima por uma posição nova ao voltar do Google Maps. */
+        const val FRESH_GPS_TIMEOUT_MS = 20_000L
+        /** Espera máxima para o monitor entrar em primeiro plano antes de abrir o Google Maps. */
+        const val MONITOR_START_TIMEOUT_MS = 3_000L
         const val FAIRS_SOURCE = "rota-livre-fairs"
         const val FAIRS_LAYER = "rota-livre-fairs-layer"
     }
