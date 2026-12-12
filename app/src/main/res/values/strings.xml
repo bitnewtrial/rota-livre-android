@@ -93,4 +93,13 @@
     <string name="trip_stop">Encerrar</string>
     <string name="trip_stop_description">Encerrar navegação</string>
     <string name="trip_details">%1$s · chegada %2$s</string>
+    <!-- Aviso automático do modo Google Maps (substitui a confirmação) -->
+    <string name="google_notice_title">Você escolheu Google Maps</string>
+    <string name="google_notice_text">O Rota Livre continuará monitorando as feiras e avisará sobre possíveis interdições.</string>
+    <string name="google_notice_destination_in_fair">O destino fica na área de uma feira ativa (%1$s).</string>
+    <string name="google_notice_test_mode">Modo teste: todas as feiras da base consideradas ativas.</string>
+    <string name="google_test_mode_on">DEV: modo teste ligado (todas as feiras ativas no monitor)</string>
+    <string name="google_test_mode_off">DEV: modo teste desligado</string>
+    <string name="monitor_choice_title">Você escolheu Google Maps</string>
+    <string name="monitor_choice_text">O Rota Livre continuará monitorando as feiras e avisará sobre possíveis interdições.</string>
 </resources>

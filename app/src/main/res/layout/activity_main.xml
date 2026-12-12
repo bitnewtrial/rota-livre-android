@@ -80,6 +80,68 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/routeOverview" />
 
+    <!-- Aviso breve "Você escolheu Google Maps": sem botões, não recebe toques, some sozinho. -->
+    <LinearLayout
+        android:id="@+id/handoffNotice"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_handoff_notice"
+        android:clickable="false"
+        android:elevation="10dp"
+        android:focusable="false"
+        android:importantForAccessibility="yes"
+        android:accessibilityLiveRegion="polite"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusBanner">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginTop="1dp"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/ic_check_circle" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/google_notice_title"
+                android:textColor="@color/rl_text"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/google_notice_text"
+                android:textColor="@color/rl_label"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/handoffNoticeExtra"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/rl_warning_text"
+                android:textSize="13sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Progresso da viagem (durante a navegação): tempo restante em destaque, distância e chegada
          numa linha, botão Encerrar à direita. Mesmo fundo do painel de busca. -->
     <LinearLayout

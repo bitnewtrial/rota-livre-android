@@ -154,6 +154,12 @@ class FairMonitorService : Service() {
         listening = true
         locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, GPS_INTERVAL_MS, 0f, locationListener, Looper.getMainLooper())
         handler.postDelayed(refreshFairs, FAIRS_REFRESH_MS)
+        // Notificação inicial com a confirmação da escolha (o aviso da tela some na troca de app).
+        // Depois de [CHOICE_NOTICE_MS], volta ao texto normal do monitor.
+        val choice = getString(R.string.monitor_choice_text) +
+            if (saved.allFairsTest) " " + getString(R.string.google_notice_test_mode) else ""
+        updateOngoing(choice, getString(R.string.monitor_choice_title))
+        handler.postDelayed({ updateOngoing(getString(R.string.monitor_ongoing_text)) }, CHOICE_NOTICE_MS)
         val elapsed = System.currentTimeMillis() - saved.startedAtMillis
         handler.postDelayed(maxDuration, (MAX_DURATION_MS - elapsed).coerceAtLeast(60_000L))
         tts = TextToSpeech(this) { status ->
@@ -275,15 +281,16 @@ class FairMonitorService : Service() {
         focusRequest = null
     }
 
-    private fun ongoingNotification(text: String): Notification {
+    private fun ongoingNotification(text: String, title: String = getString(R.string.monitor_ongoing_title)): Notification {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, FairMonitorService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_notification_monitor)
-            .setContentTitle(getString(R.string.monitor_ongoing_title))
+            .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -295,9 +302,9 @@ class FairMonitorService : Service() {
     }
 
     @SuppressLint("MissingPermission") // POST_NOTIFICATIONS verificada em canNotify()
-    private fun updateOngoing(text: String) {
+    private fun updateOngoing(text: String, title: String = getString(R.string.monitor_ongoing_title)) {
         if (!canNotify()) return
-        NotificationManagerCompat.from(this).notify(ONGOING_NOTIFICATION_ID, ongoingNotification(text))
+        NotificationManagerCompat.from(this).notify(ONGOING_NOTIFICATION_ID, ongoingNotification(text, title))
     }
 
     /**
@@ -369,6 +376,7 @@ class FairMonitorService : Service() {
         private const val GPS_INTERVAL_MS = 1_000L
         private const val FAIRS_REFRESH_MS = 5 * 60_000L
         private const val ALERT_TIMEOUT_MS = 90_000L
+        private const val CHOICE_NOTICE_MS = 60_000L
         const val MAX_DURATION_MS = 3 * 60 * 60_000L
 
         /** Serviço ativo neste processo (o estado salvo pode existir com o serviço já encerrado). */

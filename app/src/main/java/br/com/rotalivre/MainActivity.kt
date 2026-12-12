@@ -3,6 +3,7 @@ package br.com.rotalivre
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Color
@@ -10,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
-import android.widget.CheckBox
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -889,6 +889,23 @@ class MainActivity : AppCompatActivity() {
         navMode = NavigationModeController(if (handoffStore.isActive()) NavMode.GOOGLE_HANDOFF else NavMode.ROTA_LIVRE_IDLE)
         FairMonitorService.createChannels(this)
         binding.googleMapsButton.setOnClickListener { onGoogleMapsClicked() }
+        // Só no build DEV: toque longo no botão Google liga/desliga o modo teste
+        // "todas as feiras da base ativas" (feiras simuladas), antes de abrir o Google Maps.
+        if (BuildConfig.BUILD_TYPE == "dev") {
+            binding.googleMapsButton.setOnLongClickListener {
+                val enabled = !devAllFairsTest()
+                devPrefs().edit().putBoolean(DEV_ALL_FAIRS_TEST, enabled).apply()
+                updateGoogleButtonTestMarker()
+                Toast.makeText(
+                    this,
+                    if (enabled) R.string.google_test_mode_on else R.string.google_test_mode_off,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                diagnostics.event("dev_all_fairs_test", mapOf("enabled" to enabled))
+                true
+            }
+            updateGoogleButtonTestMarker()
+        }
         diagnostics.event("handoff_state", mapOf("mode" to navMode.mode.name, "monitor_running" to FairMonitorService.running))
     }
 
@@ -930,28 +947,17 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return
         }
+        // Sem confirmação: aviso breve e automático (2 s, sem botões, sem bloquear a tela) e o
+        // Google Maps abre assim que o monitor estiver ativo, sem esperar o aviso sumir.
         val label = destinationLabel
-        val inFair = RouteAudit.fairsContaining(target, activeFairsNow())
-        val message = getString(R.string.google_confirm_message) +
-            if (inFair.isEmpty()) "" else "\n\n" + getString(R.string.google_confirm_destination_in_fair, inFair.first().fair.address)
-        // Só no build DEV: feiras simuladas (todas as da base como ativas), para testar sem ir até uma interdição real.
-        val testCheck = if (BuildConfig.BUILD_TYPE == "dev") CheckBox(this).apply {
-            text = getString(R.string.google_test_all_fairs)
-            val pad = (20 * pixelDensity).roundToInt()
-            setPadding(pad / 2, pad / 2, pad, 0)
-        } else null
-        AlertDialog.Builder(this)
-            .setTitle(R.string.google_confirm_title)
-            .setMessage(message)
-            .apply { if (testCheck != null) setView(testCheck) }
-            .setPositiveButton(R.string.google_confirm_go) { _, _ -> beginGoogleHandoff(target, label, testCheck?.isChecked == true) }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val inFair = RouteAudit.fairsContaining(target, activeFairsNow()).firstOrNull()?.fair?.address
+        val allFairsTest = devAllFairsTest()
+        showHandoffNotice(inFair, allFairsTest)
+        beginGoogleHandoff(target, label, allFairsTest)
     }
 
     private fun beginGoogleHandoff(target: LatLng, label: String, allFairsTest: Boolean) {
         val origin = currentOrigin()
-        showBanner(getString(R.string.google_preparing), warning = false)
         handoffJob?.cancel()
         handoffJob = lifecycleScope.launch {
             // Rota provável: a mais rápida da Mapbox, sem restrições. Só estimativa para o pré-aviso;
@@ -1008,6 +1014,39 @@ class MainActivity : AppCompatActivity() {
             // A prévia antiga deixa de valer; o destino fica salvo no HandoffStore.
             cancelPreview()
         }
+    }
+
+    private fun devPrefs() = getSharedPreferences("dev_settings", MODE_PRIVATE)
+
+    /** Modo teste (só DEV): todas as feiras da base contam como ativas no monitor. Em outros builds, sempre falso. */
+    private fun devAllFairsTest(): Boolean =
+        BuildConfig.BUILD_TYPE == "dev" && devPrefs().getBoolean(DEV_ALL_FAIRS_TEST, false)
+
+    /** Contorno laranja no botão Google enquanto o modo teste estiver ligado. */
+    private fun updateGoogleButtonTestMarker() {
+        val color = if (devAllFairsTest()) R.color.fair_orange else R.color.rl_field_stroke
+        binding.googleMapsButton.strokeColor = ColorStateList.valueOf(ContextCompat.getColor(this, color))
+    }
+
+    /** Aviso breve com ícone de confirmação; some sozinho em cerca de 2 s e não recebe toques. */
+    private fun showHandoffNotice(destinationFairAddress: String?, allFairsTest: Boolean) {
+        val extra = listOfNotNull(
+            destinationFairAddress?.let { getString(R.string.google_notice_destination_in_fair, it) },
+            if (allFairsTest) getString(R.string.google_notice_test_mode) else null,
+        )
+        binding.handoffNoticeExtra.text = extra.joinToString("\n")
+        binding.handoffNoticeExtra.visibility = if (extra.isEmpty()) View.GONE else View.VISIBLE
+        val notice = binding.handoffNotice
+        notice.removeCallbacks(hideHandoffNotice)
+        notice.alpha = 0f
+        notice.visibility = View.VISIBLE
+        notice.animate().alpha(1f).setDuration(150).start()
+        notice.postDelayed(hideHandoffNotice, HANDOFF_NOTICE_MS)
+    }
+
+    private val hideHandoffNotice = Runnable {
+        binding.handoffNotice.animate().alpha(0f).setDuration(200)
+            .withEndAction { binding.handoffNotice.visibility = View.GONE }.start()
     }
 
     /** Tela de retorno: o usuário decide; o Rota Livre nunca fecha nem altera o Google Maps. */
@@ -1183,6 +1222,9 @@ class MainActivity : AppCompatActivity() {
         const val FRESH_GPS_TIMEOUT_MS = 20_000L
         /** Espera máxima para o monitor entrar em primeiro plano antes de abrir o Google Maps. */
         const val MONITOR_START_TIMEOUT_MS = 3_000L
+        /** Duração do aviso "Você escolheu Google Maps". */
+        const val HANDOFF_NOTICE_MS = 2_000L
+        const val DEV_ALL_FAIRS_TEST = "all_fairs_test"
         const val FAIRS_SOURCE = "rota-livre-fairs"
         const val FAIRS_LAYER = "rota-livre-fairs-layer"
     }
