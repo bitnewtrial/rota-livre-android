@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import br.com.rotalivre.data.BlockedSegmentRepository
 import br.com.rotalivre.data.FairRepository
 import br.com.rotalivre.data.GeocodingClient
 import br.com.rotalivre.data.FavoritesStore
@@ -26,12 +27,15 @@ import br.com.rotalivre.data.Place
 import br.com.rotalivre.data.SearchBoxClient
 import br.com.rotalivre.databinding.ActivityMainBinding
 import br.com.rotalivre.diagnostics.DiagnosticsLog
+import br.com.rotalivre.engine.CandidateLog
 import br.com.rotalivre.engine.Fair
 import br.com.rotalivre.engine.FairCalendar
 import br.com.rotalivre.engine.LatLng
 import br.com.rotalivre.engine.PlanAttempt
 import br.com.rotalivre.engine.RouteAudit
 import br.com.rotalivre.engine.RouteRequest
+import br.com.rotalivre.engine.SegmentCatalog
+import br.com.rotalivre.engine.SegmentShadow
 import br.com.rotalivre.monitor.FairMonitorService
 import br.com.rotalivre.monitor.GoogleMapsHandoff
 import br.com.rotalivre.monitor.HandoffStore
@@ -120,6 +124,7 @@ import com.mapbox.navigation.voice.model.SpeechVolume
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -158,11 +163,15 @@ class MainActivity : AppCompatActivity() {
     private val authority: RouteAuthority by lazy {
         val decider = if (BuildConfig.FAIR_ENGINE_ENABLED) FairEngineAuthority(routeProvider, ::activeFairsNow)
         else ConventionalAuthority(routeProvider)
-        // Só diagnóstico: repassa a mesma decisão e registra o evento route_audit (plano e recálculo).
-        AuditingAuthority(decider, ::activeFairsNow, diagnostics)
+        // Só diagnóstico: repassa a mesma decisão e registra o evento route_audit (plano e recálculo),
+        // com as candidatas e a comparação observacional por trecho.
+        AuditingAuthority(decider, ::activeFairsNow, diagnostics, segmentShadow)
     }
 
     private var allFairs: List<Fair> = emptyList()
+
+    /** Interdição por trecho em modo observacional (só registro; não muda rotas). Null sem dados. */
+    private var segmentShadow: SegmentShadow? = null
     private var uiState = UiState.IDLE
     private var destination: LatLng? = null
     private var destinationLabel: String = ""
@@ -422,6 +431,7 @@ class MainActivity : AppCompatActivity() {
 
         allFairs = FairRepository.load(this)
         diagnostics.event("fairs_loaded", mapOf("count" to allFairs.size, "engine" to BuildConfig.FAIR_ENGINE_ENABLED))
+        loadSegmentShadow()
 
         setupCamera()
         setupNavigationUi()
@@ -445,6 +455,29 @@ class MainActivity : AppCompatActivity() {
         speechApi.cancel()
         voiceInstructionsPlayer.shutdown()
         diagnostics.close()
+    }
+
+    /**
+     * Lê `trechos.json` e liga cada registro à feira da base pelo código oficial (endereço + dia).
+     * Só diagnóstico: qualquer falha deixa [segmentShadow] nulo e o app segue como antes.
+     */
+    private fun loadSegmentShadow() {
+        try {
+            val loaded = BlockedSegmentRepository.load(this)
+            val resolved = SegmentCatalog.resolve(loaded.records, allFairs)
+            segmentShadow = if (resolved.isEmpty()) null else SegmentShadow(resolved)
+            diagnostics.event(
+                "segments_loaded",
+                mapOf(
+                    "count" to resolved.size,
+                    "error" to loaded.error,
+                    "segments" to JSONArray(CandidateLog.segments(resolved)),
+                ),
+            )
+        } catch (e: Exception) {
+            segmentShadow = null
+            diagnostics.event("segments_load_error", mapOf("error" to (e.message ?: e.javaClass.simpleName)))
+        }
     }
 
     private fun initNavigation() {

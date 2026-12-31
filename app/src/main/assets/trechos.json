@@ -1,0 +1,34 @@
+{
+  "versao": 1,
+  "uso": "Somente observacional. Nenhum registro deste arquivo altera rotas, raio ou tolerancia do motor.",
+  "formato": {
+    "codigo_oficial": "Numero oficial da feira (identificacao estavel).",
+    "base": "Endereco e dia (0=domingo ... 6=sabado) do registro correspondente em feiras.json, so para encontrar a feira na base.",
+    "geometria_status": "pendente ou validada. Geometria pendente e ignorada pelo app.",
+    "geometria": "Lista de pontos [longitude, latitude] do trecho ocupado, em ordem. Vazia enquanto nao houver levantamento validado.",
+    "cruzamentos_fechados": "true, false ou null (ainda nao levantado)."
+  },
+  "trechos": [
+    {
+      "codigo_oficial": "7052-1",
+      "base": { "endereco": "Rua Ibiajara,478", "dia": 6 },
+      "referencia_oficial": {
+        "fonte": "Planilha B (FEIRAS_ATUALIZADO_OUT.26.xlsx) e planilha A (MET.LINEAR), conforme auditoria de 10/12/2026",
+        "nome": "XV DE NOVEMBRO",
+        "endereco": "Rua Ibiajara, 478",
+        "dia": "sabado",
+        "categoria": "Tradicional",
+        "referencia": "FRENTE ES 15 DE NOVEMBRO",
+        "cep": "08246-101",
+        "met_linear": 477,
+        "numero_final": null
+      },
+      "geometria_status": "pendente",
+      "geometria": [],
+      "cruzamentos_fechados": null,
+      "fonte_geometria": null,
+      "validado_em": null,
+      "pendencia": "Sem numero final nem levantamento de campo. Preencher a geometria somente apos medicao validada (inicio e fim das bancas, de cruzamento a cruzamento)."
+    }
+  ]
+}

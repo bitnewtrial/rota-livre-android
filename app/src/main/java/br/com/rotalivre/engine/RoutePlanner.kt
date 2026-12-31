@@ -25,6 +25,44 @@ fun interface RouteProvider {
     suspend fun fetch(request: RouteRequest): List<CandidateRoute>
 }
 
+/**
+ * Corredor lateral usado numa tentativa `corridor`. Só diagnóstico.
+ * [variant] é a posição na lista de [FairRules.detourCorridors]: lado e afastamento saem dela.
+ */
+data class CorridorDiagnostic(
+    val targetFairId: String,
+    /** +1 ou -1, igual ao parâmetro `side` de [FairRules.detourCorridor]. */
+    val side: Int,
+    val offsetMeters: Double,
+    val variant: Int,
+)
+
+/**
+ * Diagnóstico de UMA candidata devolvida pelo roteador. Só descreve; não participa da decisão.
+ * O veredito ([approved], [rejections]) é exatamente o de [FairRules.unsafeInterferences],
+ * calculado uma única vez pelo planner.
+ */
+data class CandidateDiagnostic(
+    val key: Int,
+    val distanceMeters: Double,
+    val durationSeconds: Double,
+    val approved: Boolean,
+    /** Feiras que reprovaram a candidata, com a menor distância da rota ao ponto. Vazia se aprovada. */
+    val rejections: List<FairInterference>,
+    /** A candidata segura mais rápida desta tentativa, ou seja, a que o planner devolveria por ela. */
+    val bestInAttempt: Boolean,
+    /** Mesma lista da candidata (sem cópia), para a comparação observacional fora do planner. */
+    val geometry: List<LatLng>,
+) {
+    /** Motivo legível: "aprovada" ou "raio_120m" (única regra de reprovação do motor). */
+    val reason: String get() = if (approved) "aprovada" else "raio_120m"
+
+    override fun toString(): String =
+        "CandidateDiagnostic(key=$key, distanceMeters=$distanceMeters, durationSeconds=$durationSeconds, " +
+            "approved=$approved, rejections=${rejections.map { it.fair.id }}, bestInAttempt=$bestInAttempt, " +
+            "geometry=${geometry.size} pontos)"
+}
+
 data class PlanAttempt(
     val index: Int,
     val kind: String,
@@ -34,6 +72,10 @@ data class PlanAttempt(
     val unsafeFairIds: List<String>,
     val error: String?,
     val elapsedMs: Long,
+    /** Diagnóstico de cada candidata, na ordem devolvida pelo roteador. Só registro. */
+    val candidateDetails: List<CandidateDiagnostic> = emptyList(),
+    /** Preenchido só nas tentativas `corridor`. Só registro. */
+    val corridor: CorridorDiagnostic? = null,
 )
 
 sealed class PlanResult {
@@ -92,21 +134,26 @@ class RoutePlanner(
 
         fun budgetLeft() = clock() - startedAt < budgetMs && attempts.size < maxAttempts
 
-        suspend fun run(kind: String, exclusions: List<Fair>, via: List<LatLng>): CandidateRoute? {
+        suspend fun run(kind: String, exclusions: List<Fair>, via: List<LatLng>, corridor: CorridorDiagnostic? = null): CandidateRoute? {
             val t0 = clock()
             val request = RouteRequest(origin, destination, originBearing, exclusions.mapNotNull { it.location }, via)
             val candidates = try {
                 provider.fetch(request)
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
-                attempts += PlanAttempt(attempts.size + 1, kind, exclusions.size, via.size, 0, emptyList(), lastError, clock() - t0)
+                attempts += PlanAttempt(
+                    attempts.size + 1, kind, exclusions.size, via.size, 0, emptyList(), lastError, clock() - t0,
+                    corridor = corridor,
+                )
                 return null
             }
             anyResponse = true
             var best: CandidateRoute? = null
             val unsafeIds = mutableListOf<String>()
+            val verdicts = mutableListOf<Pair<CandidateRoute, List<FairInterference>>>()
             for (candidate in candidates) {
                 val unsafe = FairRules.unsafeInterferences(candidate.geometry, activeFairs, origin, destination)
+                verdicts += candidate to unsafe
                 if (unsafe.isEmpty()) {
                     if (best == null || candidate.durationSeconds < best.durationSeconds) best = candidate
                 } else {
@@ -118,9 +165,26 @@ class RoutePlanner(
                     if (bestUnsafe == null || candidate.durationSeconds < bestUnsafe!!.durationSeconds) bestUnsafe = candidate
                 }
             }
+            val elapsed = clock() - t0
+            // Só registro, depois da decisão desta tentativa: nada abaixo altera `best`, e o tempo
+            // registrado é medido no mesmo ponto de antes.
+            val chosen = best
+            val details = verdicts.map { (candidate, unsafe) ->
+                CandidateDiagnostic(
+                    key = candidate.key,
+                    distanceMeters = candidate.distanceMeters,
+                    durationSeconds = candidate.durationSeconds,
+                    approved = unsafe.isEmpty(),
+                    rejections = unsafe,
+                    bestInAttempt = chosen != null && candidate === chosen,
+                    geometry = candidate.geometry,
+                )
+            }
             attempts += PlanAttempt(
                 attempts.size + 1, kind, exclusions.size, via.size, candidates.size,
-                unsafeIds.distinct(), null, clock() - t0,
+                unsafeIds.distinct(), null, elapsed,
+                candidateDetails = details,
+                corridor = corridor,
             )
             return best
         }
@@ -149,9 +213,9 @@ class RoutePlanner(
             if (target != null) {
                 val exclusions = FairRules.exclusionCandidates(activeFairs, origin, destination, priority, reference.geometry)
                     .filter { it.id != target.id }
-                for (corridor in FairRules.detourCorridors(target, reference.geometry)) {
+                for ((variant, corridor) in FairRules.detourCorridors(target, reference.geometry).withIndex()) {
                     if (!budgetLeft()) break
-                    val safe = run("corridor", exclusions, corridor)
+                    val safe = run("corridor", exclusions, corridor, corridorDiagnostic(target, variant))
                     if (safe != null) return PlanResult.Success(safe, exclusions.size, attempts)
                 }
             }
@@ -162,5 +226,19 @@ class RoutePlanner(
         } else {
             PlanResult.Failed(lastError ?: "Sem resposta do serviço de rotas", attempts)
         }
+    }
+
+    companion object {
+        /**
+         * Lado e afastamento da variante [variant] de [FairRules.detourCorridors], que gera, para cada
+         * afastamento de [FairRules.DETOUR_OFFSETS_METERS], primeiro o lado +1 e depois o lado -1.
+         * Só diagnóstico. A correspondência é conferida em teste contra [FairRules.detourCorridor].
+         */
+        fun corridorDiagnostic(target: Fair, variant: Int): CorridorDiagnostic = CorridorDiagnostic(
+            targetFairId = target.id,
+            side = if (variant % 2 == 0) 1 else -1,
+            offsetMeters = FairRules.DETOUR_OFFSETS_METERS.getOrElse(variant / 2) { Double.NaN },
+            variant = variant,
+        )
     }
 }

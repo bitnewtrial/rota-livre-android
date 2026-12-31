@@ -2,6 +2,9 @@ package br.com.rotalivre.navigation
 
 import br.com.rotalivre.diagnostics.DiagnosticsLog
 import br.com.rotalivre.engine.AccessClass
+import br.com.rotalivre.engine.CandidateDiagnostic
+import br.com.rotalivre.engine.CandidateLog
+import br.com.rotalivre.engine.CandidateObserver
 import br.com.rotalivre.engine.Fair
 import br.com.rotalivre.engine.LatLng
 import br.com.rotalivre.engine.RouteAudit
@@ -28,6 +31,8 @@ class AuditingAuthority(
     private val inner: RouteAuthority,
     private val activeFairs: () -> List<Fair>,
     private val log: DiagnosticsLog,
+    /** Comparação observacional por trecho. Roda aqui, em segundo plano, depois da decisão. */
+    private val observer: CandidateObserver? = null,
 ) : RouteAuthority {
 
     override val name: String get() = inner.name
@@ -86,6 +91,11 @@ class AuditingAuthority(
                 fields["reason"] = decision.reason
             }
         }
+        // Diagnóstico individual das candidatas (P0) e comparação observacional por trecho (P1).
+        val observe = observer?.let { obs ->
+            { d: CandidateDiagnostic -> obs.observe(d.geometry, origin, destination, active, d.rejections) }
+        }
+        fields["candidates"] = JSONArray(CandidateLog.lines(decision.attempts, decision is AuthorityDecision.Approved, observe))
         log.event("route_audit", fields)
     }
 
