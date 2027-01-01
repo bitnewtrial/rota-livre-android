@@ -1,10 +1,11 @@
 name: Android APK DEV
 
 # Build da versão de testes "Rota Livre DEV" (br.com.rotalivre.dev).
-# Só roda na branch nova-interface; o workflow da versão estável (android.yml) não muda.
+# Roda na branch nova-interface e, temporariamente, na branch experimental exp/diagnostico-trechos
+# (gatilho experimental, a remover após a validação do CI); o workflow da versão estável (android.yml) não muda.
 on:
   push:
-    branches: [ nova-interface ]
+    branches: [ nova-interface, exp/diagnostico-trechos ]
   workflow_dispatch:
 
 jobs:
