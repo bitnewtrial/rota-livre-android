@@ -1,7 +1,5 @@
 package br.com.rotalivre.engine
 
-import java.text.Normalizer
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -76,11 +74,8 @@ object SegmentCatalog {
             ResolvedSegment(record, fairId, problems.joinToString(",").ifEmpty { null })
         }
 
-    /** Minúsculas, sem acentos, só letras e dígitos. "Rua Ibiajara,478" -> "ruaibiajara478". */
-    fun normalizeAddress(value: String): String =
-        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .replace(Regex("[^a-z0-9]"), "")
+    /** Minúsculas, sem acentos, só letras e dígitos. Mesma regra de [FairIdentity.normalizeAddress]. */
+    fun normalizeAddress(value: String): String = FairIdentity.normalizeAddress(value)
 }
 
 /** O que a futura regra por trecho diria da candidata. */

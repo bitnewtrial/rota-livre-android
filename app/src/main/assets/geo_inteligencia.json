@@ -1,0 +1,88 @@
+{
+  "versao": 1,
+  "uso": "Camada de inteligência geográfica (E1). Nenhum registro está ativo. O app usa as coordenadas oficiais de feiras.json. Um ponto operacional aprovado indica onde fica a feira; não valida a extensão da interdição (isso é o trecho, com status próprio).",
+  "formato": {
+    "codigo_oficial": "Número oficial da feira, quando conhecido (identificação estável).",
+    "vinculo_base": "Endereço e dia (0=domingo ... 6=sábado) do registro em feiras.json, para encontrar a feira sem depender da posição na lista.",
+    "ponto_oficial": "Coordenada oficial e sua fonte. impressao_base é a coordenada de feiras.json com 6 casas; se a base mudar, a correção é suspensa.",
+    "ponto_operacional": "Coordenada corrigida (fonte armazenável: GeoSampa ou medição própria). null enquanto não houver posição validada.",
+    "ponto_status": "proposta | em_investigacao | em_validacao | aprovada | ativa | rejeitada | revogada | oficial_mantido",
+    "ponto_confianca": "A | B | C | null. Só A pode substituir a coordenada oficial.",
+    "trecho_ref": "Referência ao trecho em trechos.json (ex.: trechos.json#7052-1), ou null.",
+    "trecho_status": "sem_dados | pendente | medido | aprovado (independente do status do ponto)."
+  },
+  "feiras": [
+    {
+      "codigo_oficial": "6056-9",
+      "codigo_status": "fonte_secundaria",
+      "vinculo_base": { "endereco": "Rua Santa Edith,100", "dia": 5 },
+      "ponto_oficial": {
+        "lat": -23.53802524,
+        "lng": -46.42719107,
+        "fonte": "GeoSampa, camada equipamento_feira_livre, id 20917, carga 2026-06-24",
+        "impressao_base": "-23.538025,-46.427191"
+      },
+      "ponto_operacional": null,
+      "ponto_status": "proposta",
+      "ponto_confianca": null,
+      "trecho_ref": null,
+      "trecho_status": "sem_dados",
+      "evidencias": [
+        { "tipo": "conhecimento_local", "data": "2027-01-01", "resumo": "Segundo a responsável pelo projeto, não existem feiras na Estrada Itaquera-Guaianases." },
+        { "tipo": "analise_geosampa", "data": "2027-01-01", "resumo": "Ponto oficial a 14 m da Estrada Itaquera-Guaianases (codlog 095907) e a 55 m da Rua Santa Edith (codlog 061956)." },
+        { "tipo": "derivado_numeracao", "data": "2027-01-01", "resumo": "Nº 100 interpolado nos segmentos de logradouro do GeoSampa, a cerca de 231 m do ponto oficial. Cálculo, não medição." },
+        { "tipo": "teste_app", "data": "2027-01-01", "resumo": "Rota de 431 m pela Rua Santa Edith reprovada a 55 m do ponto oficial; desvios de 3,3 a 3,5 km." }
+      ],
+      "historico": [
+        { "data": "2027-01-01", "acao": "criado", "status": "proposta", "por": "análise E1" }
+      ]
+    },
+    {
+      "codigo_oficial": null,
+      "codigo_status": "desconhecido",
+      "vinculo_base": { "endereco": "Rua Antonio Crespo,50", "dia": 5 },
+      "ponto_oficial": {
+        "lat": -23.54925923,
+        "lng": -46.44011306,
+        "fonte": "GeoSampa, camada equipamento_feira_livre, id 20921, carga 2026-06-24",
+        "impressao_base": "-23.549259,-46.440113"
+      },
+      "ponto_operacional": null,
+      "ponto_status": "em_investigacao",
+      "ponto_confianca": null,
+      "trecho_ref": null,
+      "trecho_status": "sem_dados",
+      "evidencias": [
+        { "tipo": "analise_geosampa", "data": "2027-01-01", "resumo": "Ponto oficial a 7 m da Rua Geraldo Santen (codlog 240230) e a 55 m da Rua Antonio Crespo (codlog 240141); as duas ruas se encontram a cerca de 60 m do ponto." },
+        { "tipo": "derivado_numeracao", "data": "2027-01-01", "resumo": "Nº 50 da Rua Antonio Crespo interpolado junto ao cruzamento com a Geraldo Santen, a cerca de 59 m do ponto oficial. Cálculo, não medição." },
+        { "tipo": "fonte_oficial", "data": "2027-01-01", "resumo": "Lista de sexta-feira da Prefeitura cita 'Rua Antonio Crespo, S/N - Cohab II'." },
+        { "tipo": "pergunta_aberta", "data": "2027-01-01", "resumo": "A feira ocupa a Rua Antonio Crespo, a Rua Geraldo Santen ou as duas? 90 equipamentos sugerem 250 a 500 m de rua (estimativa)." }
+      ],
+      "historico": [
+        { "data": "2027-01-01", "acao": "criado", "status": "em_investigacao", "por": "análise E1" }
+      ]
+    },
+    {
+      "codigo_oficial": "7052-1",
+      "codigo_status": "planilha_oficial_out_2026",
+      "vinculo_base": { "endereco": "Rua Ibiajara,478", "dia": 6 },
+      "ponto_oficial": {
+        "lat": -23.529037,
+        "lng": -46.43468,
+        "fonte": "feiras.json (camada do GeoSampa não consultada para esta feira)",
+        "impressao_base": "-23.529037,-46.434680"
+      },
+      "ponto_operacional": null,
+      "ponto_status": "oficial_mantido",
+      "ponto_confianca": null,
+      "trecho_ref": "trechos.json#7052-1",
+      "trecho_status": "pendente",
+      "evidencias": [
+        { "tipo": "planilha_oficial", "data": "2026-12-10", "resumo": "OUT-2026: Rua Ibiajara 478, sábado, Tradicional, 78 bancas. Planilha A: MET.LINEAR 477 (soma das frentes de bancas, não comprimento da rua)." }
+      ],
+      "historico": [
+        { "data": "2027-01-01", "acao": "criado", "status": "oficial_mantido", "por": "análise E1" }
+      ]
+    }
+  ]
+}

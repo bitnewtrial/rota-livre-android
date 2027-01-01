@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import br.com.rotalivre.data.BlockedSegmentRepository
 import br.com.rotalivre.data.FairRepository
+import br.com.rotalivre.data.GeoOverlayRepository
 import br.com.rotalivre.data.GeocodingClient
 import br.com.rotalivre.data.FavoritesStore
 import br.com.rotalivre.data.Place
@@ -30,9 +31,11 @@ import br.com.rotalivre.diagnostics.DiagnosticsLog
 import br.com.rotalivre.engine.CandidateLog
 import br.com.rotalivre.engine.Fair
 import br.com.rotalivre.engine.FairCalendar
+import br.com.rotalivre.engine.GeoOverlay
 import br.com.rotalivre.engine.LatLng
 import br.com.rotalivre.engine.PlanAttempt
 import br.com.rotalivre.engine.RouteAudit
+import br.com.rotalivre.engine.ResolvedSegment
 import br.com.rotalivre.engine.RouteRequest
 import br.com.rotalivre.engine.SegmentCatalog
 import br.com.rotalivre.engine.SegmentShadow
@@ -172,6 +175,9 @@ class MainActivity : AppCompatActivity() {
 
     /** Interdição por trecho em modo observacional (só registro; não muda rotas). Null sem dados. */
     private var segmentShadow: SegmentShadow? = null
+
+    /** Registros de trechos.json ligados à base (usados também na conferência da camada geográfica). */
+    private var resolvedSegments: List<ResolvedSegment> = emptyList()
     private var uiState = UiState.IDLE
     private var destination: LatLng? = null
     private var destinationLabel: String = ""
@@ -432,6 +438,7 @@ class MainActivity : AppCompatActivity() {
         allFairs = FairRepository.load(this)
         diagnostics.event("fairs_loaded", mapOf("count" to allFairs.size, "engine" to BuildConfig.FAIR_ENGINE_ENABLED))
         loadSegmentShadow()
+        loadGeoOverlay()
 
         setupCamera()
         setupNavigationUi()
@@ -465,6 +472,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val loaded = BlockedSegmentRepository.load(this)
             val resolved = SegmentCatalog.resolve(loaded.records, allFairs)
+            resolvedSegments = resolved
             segmentShadow = if (resolved.isEmpty()) null else SegmentShadow(resolved)
             diagnostics.event(
                 "segments_loaded",
@@ -477,6 +485,38 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             segmentShadow = null
             diagnostics.event("segments_load_error", mapOf("error" to (e.message ?: e.javaClass.simpleName)))
+        }
+    }
+
+    /**
+     * Camada de inteligência geográfica (E1): lê `geo_inteligencia.json`, valida e registra no
+     * diagnóstico o que aconteceria com cada registro. NÃO substitui [allFairs]: o motor continua
+     * recebendo exatamente as coordenadas oficiais. Nenhuma correção é ativada nesta build.
+     */
+    private fun loadGeoOverlay() {
+        try {
+            val parsed = GeoOverlayRepository.load(this)
+            val result = GeoOverlay.resolve(
+                fairs = allFairs,
+                records = parsed.records,
+                activated = GEO_ACTIVATION,
+                segments = resolvedSegments,
+                parseErrors = parsed.errors,
+            )
+            diagnostics.event(
+                "geo_overlay_loaded",
+                GeoOverlay.summary(result) + mapOf(
+                    "activation" to GEO_ACTIVATION.size,
+                    "engine_input_unchanged" to true,
+                    "resolved_equals_official" to (result.fairs == allFairs),
+                    "lines" to JSONArray(GeoOverlay.logLines(result)),
+                ),
+            )
+        } catch (e: Exception) {
+            diagnostics.event(
+                "geo_overlay_error",
+                mapOf("error" to (e.message ?: e.javaClass.simpleName), "fallback" to "coordenadas oficiais (sem garantia de que estejam corretas)"),
+            )
         }
     }
 
@@ -1260,5 +1300,11 @@ class MainActivity : AppCompatActivity() {
         const val DEV_ALL_FAIRS_TEST = "all_fairs_test"
         const val FAIRS_SOURCE = "rota-livre-fairs"
         const val FAIRS_LAYER = "rota-livre-fairs-layer"
+
+        /**
+         * Correções da camada de inteligência geográfica ativadas nesta build (chave: código oficial,
+         * ou endereço + dia). E1: nenhuma. Ativar exige aprovação (etapa E3).
+         */
+        val GEO_ACTIVATION: Set<String> = emptySet()
     }
 }
